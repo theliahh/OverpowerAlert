@@ -131,6 +131,59 @@ local function sanitized()
     expect(#mock.errors()).toBe(0)
 end
 
+@test("the Extras settings go through export and import, positions included")
+local function extrasRoundTrip()
+    local bs, we = ns.BattleShoutConfig(), ns.WeaponEnhancementConfig()
+    bs.enabled, bs.hideActive, bs.glow, bs.iconSize = true, true, "pixel", 60
+    bs.iconPos = { "TOP", "CENTER", 12, -34 }
+    we.enabled, we.iconSize = true, 40
+    we.iconPos = { "LEFT", "CENTER", -50, 0 }
+    local ex = ns.ExtrasConfig()
+    ex.iconLayout, ex.groupGrow, ex.groupSpacing = "group", "UP", 12
+    ex.groupPos = { "BOTTOM", "CENTER", 5, 80 }
+    local name = ns.ImportProfile(ns.ExportProfile(), "Extras")
+    expect(name).toBe("Extras")
+    ex = ns.ExtrasConfig()
+    expect(ex.iconLayout).toBe("group")
+    expect(ex.groupGrow).toBe("UP")
+    expect(ex.groupSpacing).toBe(12)
+    expect(ex.groupPos[4]).toBe(80)
+    bs, we = ns.BattleShoutConfig(), ns.WeaponEnhancementConfig()
+    expect(bs.enabled).toBe(true)
+    expect(bs.hideActive).toBe(true)
+    expect(bs.glow).toBe("pixel")
+    expect(bs.iconSize).toBe(60)
+    expect(bs.iconPos[4]).toBe(-34)
+    expect(we.enabled).toBe(true)
+    expect(we.iconSize).toBe(40)
+    expect(we.iconPos[1]).toBe("LEFT")
+end
+
+@test("a string from before the Extras imports with their defaults; unknown Extras values are dropped")
+local function extrasOldString()
+    local text = encode({ v = 1, name = "Old", data = { overpower = { iconSize = 77 } } })
+    expect(ns.ImportProfile(text, "")).toBe("Old")
+    expect(ns.BattleShoutConfig().enabled).toBe(false)
+    expect(ns.WeaponEnhancementConfig().iconSize).toBe(48)
+    expect(ns.ExtrasConfig().iconLayout).toBe("separate")
+    expect(#mock.errors()).toBe(0)
+
+    text = encode({ v = 1, name = "Odd", data = {
+        extras = { iconLayout = "pile", groupGrow = "SIDEWAYS", groupSpacing = 9000 },
+        battleShout = { enabled = "on", glow = 3, extra = true, iconPos = { "NOWHERE", "CENTER", 0, 0 } },
+        weaponEnhancement = { iconSize = 500 },
+    } })
+    expect(ns.ImportProfile(text, "")).toBe("Odd")
+    expect(ns.BattleShoutConfig().enabled).toBe(false)
+    expect(ns.BattleShoutConfig().glow).toBe("proc")
+    expect(ns.BattleShoutConfig().extra).toBe(nil)
+    expect(ns.BattleShoutConfig().iconPos).toBe(nil)
+    expect(ns.WeaponEnhancementConfig().iconSize).toBe(200)
+    expect(ns.ExtrasConfig().iconLayout).toBe("separate")
+    expect(ns.ExtrasConfig().groupGrow).toBe("RIGHT")
+    expect(ns.ExtrasConfig().groupSpacing).toBe(500)
+end
+
 @test("abilities missing from the string get their defaults")
 local function missingAbilities()
     local text = encode({ v = 1, name = "Partial", data = { overpower = { iconSize = 77 } } })

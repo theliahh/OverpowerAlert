@@ -391,10 +391,31 @@ local GENERAL_DEFAULTS = {
     combatOnly = false, -- alerts only in combat; they hide when it ends
 }
 
+-- The Extras tab's own icon layout, kept apart from the proc icons' group
+-- (position "groupPos" aside).
+local EXTRAS_DEFAULTS = {
+    iconLayout = "separate", -- or "group": side by side, growing from one spot
+    groupGrow = "RIGHT",
+    groupSpacing = 6,
+}
+
+-- The Extras tab's reminders and their defaults (positions aside). Both start
+-- off, so players who update don't see new icons appear.
+local BATTLE_SHOUT_DEFAULTS = {
+    enabled = false,
+    iconSize = 48,
+    glow = "proc",       -- one of ns.GLOW_STYLES
+    hideActive = false,  -- hidden while the buff has more than 30 seconds left
+}
+local WEAPON_ENHANCEMENT_DEFAULTS = {
+    enabled = false,
+    iconSize = 48,
+}
+
 local CHANNELS = { Master = true, SFX = true, Dialog = true, Ambience = true, Music = true }
 
 -- Every top-level key of a profile.
-local PROFILE_KEYS = { "general" }
+local PROFILE_KEYS = { "general", "extras", "battleShout", "weaponEnhancement" }
 for _, ability in ipairs(ns.ABILITIES) do PROFILE_KEYS[#PROFILE_KEYS + 1] = ability.key end
 
 local function DeepCopy(t)
@@ -419,6 +440,34 @@ local function NormalizeGeneral(general)
     general.groupSpacing = Clamp(general.groupSpacing, -500, 500, GENERAL_DEFAULTS.groupSpacing)
     general.combatOnly = general.combatOnly == true
     return general
+end
+
+local function NormalizeExtras(extras)
+    if type(extras) ~= "table" then extras = {} end
+    if extras.iconLayout ~= "group" then extras.iconLayout = "separate" end
+    if not ns.GROUP_GROW[extras.groupGrow] then extras.groupGrow = EXTRAS_DEFAULTS.groupGrow end
+    extras.groupSpacing = Clamp(extras.groupSpacing, -500, 500, EXTRAS_DEFAULTS.groupSpacing)
+    return extras
+end
+
+-- Shared by both Extras reminders: on/off and a whole-pixel icon size.
+local function NormalizeReminder(cfg, defaults)
+    if type(cfg) ~= "table" then cfg = {} end
+    cfg.enabled = cfg.enabled == true
+    cfg.iconSize = math.floor(Clamp(cfg.iconSize, ns.ICON_SIZE_MIN, ns.ICON_SIZE_MAX, defaults.iconSize) + 0.5)
+    return cfg
+end
+
+local function NormalizeBattleShout(cfg)
+    cfg = NormalizeReminder(cfg, BATTLE_SHOUT_DEFAULTS)
+    cfg.hideActive = cfg.hideActive == true
+    -- Settings load after every file, so Display.lua's ns.GLOW_STYLES is there.
+    local known = false
+    for _, style in ipairs(ns.GLOW_STYLES) do
+        if style.value == cfg.glow then known = true end
+    end
+    if not known then cfg.glow = BATTLE_SHOUT_DEFAULTS.glow end
+    return cfg
 end
 
 local function NormalizeAbility(ability, cfg)
@@ -484,6 +533,9 @@ end
 local function NormalizeProfile(profile)
     if type(profile) ~= "table" then profile = {} end
     profile.general = NormalizeGeneral(profile.general)
+    profile.extras = NormalizeExtras(profile.extras)
+    profile.battleShout = NormalizeBattleShout(profile.battleShout)
+    profile.weaponEnhancement = NormalizeReminder(profile.weaponEnhancement, WEAPON_ENHANCEMENT_DEFAULTS)
     for _, ability in ipairs(ns.ABILITIES) do
         profile[ability.key] = NormalizeAbility(ability, profile[ability.key])
     end
@@ -628,6 +680,20 @@ end
 -- Settings shared by every ability (the General tab), from the active profile.
 function ns.General()
     return active.general
+end
+
+-- The Extras tab's settings, from the active profile: its icon layout, then
+-- each reminder's.
+function ns.ExtrasConfig()
+    return active.extras
+end
+
+function ns.BattleShoutConfig()
+    return active.battleShout
+end
+
+function ns.WeaponEnhancementConfig()
+    return active.weaponEnhancement
 end
 
 -- Re-reads which profile is in use and, if it changed, applies it on screen
@@ -904,7 +970,12 @@ local function CopyKnown(defaults, src, positions)
 end
 
 local function RebuildProfile(data)
-    local profile = { general = CopyKnown(GENERAL_DEFAULTS, data.general, { "groupPos" }) }
+    local profile = {
+        general = CopyKnown(GENERAL_DEFAULTS, data.general, { "groupPos" }),
+        extras = CopyKnown(EXTRAS_DEFAULTS, data.extras, { "groupPos" }),
+        battleShout = CopyKnown(BATTLE_SHOUT_DEFAULTS, data.battleShout, { "iconPos" }),
+        weaponEnhancement = CopyKnown(WEAPON_ENHANCEMENT_DEFAULTS, data.weaponEnhancement, { "iconPos" }),
+    }
     for _, ability in ipairs(ns.ABILITIES) do
         profile[ability.key] = CopyKnown(Defaults(ability), data[ability.key], { "textPos", "iconPos" })
     end
@@ -1017,6 +1088,9 @@ end
 local function Readable(v)
     return not (issecretvalue and issecretvalue(v))
 end
+
+-- Extras.lua uses these too.
+ns.IsKnown, ns.Readable = IsKnown, Readable
 
 function ns.GetSpellID(abilityKey)
     return state[abilityKey].spellID
@@ -1645,6 +1719,9 @@ frame:SetScript("OnEvent", function(self, event, ...)
         local _, class = UnitClass("player")
         if class ~= "WARRIOR" then return end
         Refresh()
+        -- Before the talent-set check, which can switch profile and so
+        -- re-apply the Extras reminders.
+        if ns.InitExtras then ns.InitExtras() end
         -- Fonts from addons that loaded after this one are available now.
         if ns.ApplyFont then ns.ApplyFont() end
         -- Talents may have been swapped since the settings were saved.
@@ -1733,6 +1810,7 @@ local ABILITY_ALIASES = {
 local function Print(text)
     print("|cffff6619" .. L.ADDON_TITLE .. "|r " .. text)
 end
+ns.Print = Print
 
 SLASH_OVERPOWERALERT1 = "/opa"
 SLASH_OVERPOWERALERT2 = "/overpoweralert"

@@ -194,6 +194,7 @@ function ns.ApplyFont()
         ns.ApplyTextStyle(ability.key)
         ns.ApplyIconStyle(ability.key)
     end
+    if ns.ApplyExtras then ns.ApplyExtras() end -- the Battle Shout countdown
 end
 
 function ns.ShowText(abilityKey)
@@ -225,6 +226,9 @@ local function StartGlow(f, style)
         LCG.AutoCastGlow_Start(f, nil, 4, 0.125, 1.5)
     end
 end
+
+-- The Extras reminders glow the same way (Extras.lua).
+ns.StartGlow, ns.StopGlow = StartGlow, StopGlow
 
 -- Turns the icon's glow on or off, on its nameplate copy too when that's up.
 local function SetGlow(el, on)
@@ -841,4 +845,6 @@ function ns.ApplySettings()
     end
     ns.ApplyFont() -- text and icon sizes
     ns.SetIconLayout(ns.General().iconLayout)
+    if ns.LockAllExtras then ns.LockAllExtras() end
+    if ns.ApplyExtras then ns.ApplyExtras() end
 end

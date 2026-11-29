@@ -276,9 +276,36 @@ L.MOVE_GROUP_HINT = "Icons: drag to move, right-click to lock"
 L.MOVE_ICON_HINT = "%s icon: drag to move, right-click to lock" -- %s: ability name
 
 --------------------------------------------------------------------------------
+-- Extras tab
+--------------------------------------------------------------------------------
+
+L.EXTRAS = "Extras"
+L.BATTLE_SHOUT = "Battle Shout"
+L.WEAPON_ENHANCEMENT = "Weapon Enhancement"
+L.EXTRAS_DESCRIPTION = "Reminders that aren't procs."
+L.EXTRAS_GROUP_HINT = "Grouped: the reminder icons that are up sit next to each other, apart from the proc icons' group.\n" ..
+    "Unlock, then drag the highlighted box to move them all. Right-click it to lock.\n" ..
+    "Each reminder's Unlock Icon and Reset Position buttons then move the group too. Sizes are still set per reminder."
+L.MOVE_EXTRAS_GROUP_HINT = "Reminders: drag to move, right-click to lock"
+L.BATTLE_SHOUT_DESCRIPTION = "Shows the Battle Shout icon greyed out while the buff is missing, and glowing when 30 seconds or " ..
+    "less are left. In combat, where the game hides your buffs, it follows your own shouts."
+L.ENABLE_BATTLE_SHOUT = "Enable the Battle Shout reminder"
+L.HIDE_WHILE_ACTIVE = "Hide while Battle Shout is active (it still shows with 30 seconds or less left)"
+L.WEAPON_ENHANCEMENT_DESCRIPTION = "Out of combat, shows a sharpening stone or weightstone when a weapon has nothing on it and " ..
+    "you carry a stone that fits. Click it to apply the stone."
+L.ENABLE_WEAPON_ENHANCEMENT = "Enable the Weapon Enhancement reminder"
+L.MAIN_HAND = "main hand"
+L.OFF_HAND = "off hand"
+L.MAIN_HAND_SHORT = "MH" -- on the Weapon Enhancement icon
+L.OFF_HAND_SHORT = "OH"
+L.WEAPON_ENHANCEMENT_TOOLTIP = "Click to use %s on your %s" -- %s: stone name, %s: main hand or off hand
+
+--------------------------------------------------------------------------------
 -- Chat messages
 --------------------------------------------------------------------------------
 
 L.UNKNOWN_ABILITY = "unknown ability \"%s\" (use overpower, revenge, victoryrush or execute)" -- %s: what was typed
+L.EXTRAS_COMBAT_LOCKED = "the Weapon Enhancement icon can't be moved or previewed in combat"
+L.EXTRAS_GROUP_COMBAT_LOCKED = "the grouped reminder icons can't be moved in combat"
 L.ALERT_ENABLED = "%s alert enabled"           -- %s: ability name
 L.ALERT_DISABLED = "%s alert disabled"         -- %s: ability name

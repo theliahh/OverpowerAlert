@@ -48,7 +48,34 @@ local function freshInstall()
     expect(ns.General().iconLayout).toBe("separate")
 end
 
+@test("a fresh profile has the Extras reminders, both off")
+local function extrasDefaults()
+    local bs, we = ns.BattleShoutConfig(), ns.WeaponEnhancementConfig()
+    expect(bs.enabled).toBe(false)
+    expect(bs.iconSize).toBe(48)
+    expect(bs.glow).toBe("proc")
+    expect(bs.hideActive).toBe(false)
+    expect(bs.iconPos).toBe(nil)
+    expect(we.enabled).toBe(false)
+    expect(we.iconSize).toBe(48)
+    expect(we.iconPos).toBe(nil)
+end
+
 -- Profile operations
+
+@test("Copy carries the Extras settings; Reset puts them back")
+local function extrasCopyReset()
+    ns.BattleShoutConfig().iconSize = 70
+    ns.BattleShoutConfig().iconPos = { "CENTER", "CENTER", 5, 6 }
+    ns.CopyProfile("Copied")
+    expect(ns.BattleShoutConfig().iconSize).toBe(70)
+    expect(ns.BattleShoutConfig().iconPos[3]).toBe(5)
+    ns.BattleShoutConfig().iconSize = 30
+    expect(OverpowerAlertDB.profiles.Default.battleShout.iconSize).toBe(70)
+    ns.ResetProfile()
+    expect(ns.BattleShoutConfig().iconSize).toBe(48)
+    expect(ns.BattleShoutConfig().iconPos).toBe(nil)
+end
 
 @test("switching profile resizes and regroups the icons")
 local function switching()
@@ -247,4 +274,36 @@ local function upgradeOldest()
     loadWith("upgradeOldest", { enabled = true, sound = "cdm:316723", iconSize = 100 })
     expect(OverpowerAlertDB.profiles.Default.overpower.iconSize).toBe(100)
     expect(ns.Config("overpower").sound).toBe("cdm:316723")
+end
+
+@test("a profile saved before the Extras gets their defaults and keeps everything else")
+local function extrasUpgrade()
+    loadWith("extrasUpgrade", {
+        dbVersion = 2,
+        profiles = { Default = { general = { font = "Morpheus" }, overpower = { iconSize = 99 } } },
+        chars = {},
+    })
+    expect(ns.Config("overpower").iconSize).toBe(99)
+    expect(ns.General().font).toBe("Morpheus")
+    expect(ns.BattleShoutConfig().enabled).toBe(false)
+    expect(ns.WeaponEnhancementConfig().iconSize).toBe(48)
+end
+
+@test("bad saved Extras values are put right")
+local function extrasBadValues()
+    loadWith("extrasBadValues", {
+        dbVersion = 2,
+        profiles = { Default = {
+            battleShout = { enabled = "yes", iconSize = 9999, glow = "sparkle", hideActive = 1 },
+            weaponEnhancement = { enabled = true, iconSize = 3.6 },
+        } },
+        chars = {},
+    })
+    local bs, we = ns.BattleShoutConfig(), ns.WeaponEnhancementConfig()
+    expect(bs.enabled).toBe(false)
+    expect(bs.iconSize).toBe(200)
+    expect(bs.glow).toBe("proc")
+    expect(bs.hideActive).toBe(false)
+    expect(we.enabled).toBe(true)
+    expect(we.iconSize).toBe(10)
 end

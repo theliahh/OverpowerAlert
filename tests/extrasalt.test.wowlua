@@ -1,0 +1,37 @@
+-- On a character that isn't a warrior the addon loads and its options exist,
+-- but the Extras reminders are never built. Their settings must still be
+-- safe to use.
+import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "mage" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Find(text)
+    local f = EnumerateFrames()
+    while f do
+        if f.GetText and f:GetText() == text and f:IsVisible() then return f end
+        f = EnumerateFrames(f)
+    end
+end
+
+@test("switching profile and using the Extras tab raise no error")
+local function noErrors()
+    ns.NewProfile("Alt")
+    ns.SetProfile("Default")
+    ns.ResetProfile()
+    ns.ApplySettings()
+    ns.OpenOptions()
+    local tab = Find(L.EXTRAS)
+    expect(tab ~= nil).toBe(true)
+    mock.click(tab)
+    ns.BattleShoutConfig().enabled = true
+    ns.RefreshOptions()
+    mock.click(Find(L.PREVIEW))
+    mock.click(Find(L.RESET_POSITION))
+    mock.click(Find(L.UNLOCK_ICON))
+    expect(#mock.errors()).toBe(0)
+    ns.DeleteProfile("Alt")
+end

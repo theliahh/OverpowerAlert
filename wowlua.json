@@ -30,6 +30,7 @@
       "OverpowerAlert.lua",
       "Display.lua",
       "ActionBars.lua",
+      "Extras.lua",
       "Options.lua"
     ]
   },

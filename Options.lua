@@ -702,6 +702,215 @@ local function BuildAbilityPage(content, ability)
 end
 
 --------------------------------------------------------------------------------
+-- The Extras tab: reminders that aren't procs. Each section has an on/off
+-- checkbox; its other settings show only while it's on. Returns a function
+-- that reloads the page from the settings.
+--------------------------------------------------------------------------------
+
+local extrasUnlockButtons = {} -- [key or "group"] = button
+
+function ns.OnExtrasUnlockChanged(key, isUnlocked)
+    local b = extrasUnlockButtons[key]
+    if not b then return end
+    if key == "group" then
+        b:SetText(isUnlocked and L.LOCK_GROUP or L.UNLOCK_GROUP)
+    else
+        b:SetText(isUnlocked and L.LOCK_ICON or L.UNLOCK_ICON)
+    end
+end
+
+local function BuildExtrasPage(content)
+    local loaders, menus, sections = {}, {}, {}
+    local Relayout
+
+    local desc = Label(content, L.EXTRAS_DESCRIPTION, "GameFontHighlightSmall")
+    desc:SetJustifyH("LEFT")
+    desc:SetPoint("TOPLEFT", 16, -8)
+
+    -- Icon positions: separate, or grouped from a spot of their own (as on
+    -- the General tab for the proc icons).
+    local layoutLabel = Label(content, L.ICON_LAYOUT)
+    layoutLabel:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -14)
+
+    local growDD, spacingBox, groupUnlock, groupReset
+    local function RefreshGroupControls()
+        local grouped = ns.ExtrasConfig().iconLayout == "group"
+        growDD:SetEnabled(grouped)
+        spacingBox:SetEnabled(grouped)
+        groupUnlock:SetEnabled(grouped)
+        groupReset:SetEnabled(grouped)
+    end
+
+    local layoutDD = CreateRadioDropdown(content, 320,
+        function() return ICON_LAYOUTS end,
+        function() return ns.ExtrasConfig().iconLayout end,
+        function(value)
+            ns.SetExtrasLayout(value)
+            RefreshGroupControls()
+        end)
+    layoutDD:SetPoint("TOPLEFT", layoutLabel, "BOTTOMLEFT", 0, -6)
+    menus[#menus + 1] = layoutDD
+
+    local growLabel = Label(content, L.GROUP_GROW)
+    growLabel:SetPoint("TOPLEFT", layoutDD, "BOTTOMLEFT", 0, -12)
+    growDD = CreateRadioDropdown(content, 160,
+        function() return GROUP_GROWS end,
+        function() return ns.ExtrasConfig().groupGrow end,
+        function(value)
+            ns.ExtrasConfig().groupGrow = value
+            ns.ApplyExtras()
+        end)
+    growDD:SetPoint("TOPLEFT", growLabel, "BOTTOMLEFT", 0, -6)
+    menus[#menus + 1] = growDD
+
+    local spacingLabel = Label(content, L.GROUP_SPACING)
+    spacingLabel:SetPoint("LEFT", growLabel, "LEFT", 180, 0)
+    spacingBox = CreateNumberBox(content, "extras", "groupSpacing", ns.ApplyExtras)
+    spacingBox:SetPoint("TOPLEFT", spacingLabel, "BOTTOMLEFT", 6, -6)
+
+    groupUnlock = CreateButton(content, L.UNLOCK_GROUP, 120)
+    groupUnlock:SetPoint("TOPLEFT", growDD, "BOTTOMLEFT", 0, -12)
+    groupUnlock:SetScript("OnClick", function()
+        ns.SetExtrasUnlocked("group", not ns.IsExtrasUnlocked("group"))
+    end)
+    extrasUnlockButtons.group = groupUnlock
+
+    groupReset = CreateButton(content, L.RESET_POSITION, 120)
+    groupReset:SetPoint("LEFT", groupUnlock, "RIGHT", 6, 0)
+    groupReset:SetScript("OnClick", function() ns.ResetExtrasPosition("group") end)
+
+    local groupHint = Label(content, L.EXTRAS_GROUP_HINT, "GameFontDisableSmall")
+    groupHint:SetJustifyH("LEFT")
+    groupHint:SetPoint("TOPLEFT", groupUnlock, "BOTTOMLEFT", 0, -10)
+    local divider = Divider(content, groupHint, 16)
+
+    -- A checkbox for setting `key` of the table `cfg()` returns.
+    local function Checkbox(parent, label, cfg, key)
+        local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+        local text = cb.Text or cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        text:SetPoint("LEFT", cb, "RIGHT", 4, 1)
+        text:SetText(label)
+        cb.label = text
+        cb:SetScript("OnShow", function(self) self:SetChecked(cfg()[key]) end)
+        cb:SetScript("OnClick", function(self)
+            cfg()[key] = self:GetChecked() and true or false
+            ns.ApplyExtras()
+            Relayout()
+        end)
+        return cb
+    end
+
+    -- One reminder: heading, description, on/off, then (in a group that hides
+    -- while it's off) `s.build`'s extra controls, the icon size, and the
+    -- Unlock, Reset and Preview buttons.
+    local function Section(s)
+        local header = Label(content, s.title, "GameFontNormalLarge")
+        local about = Label(content, s.description, "GameFontHighlightSmall")
+        about:SetJustifyH("LEFT")
+        about:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -6)
+        about:SetPoint("RIGHT", content, "RIGHT", -24, 0)
+        local enable = Checkbox(content, s.enableLabel, s.config, "enabled")
+        enable:SetPoint("TOPLEFT", about, "BOTTOMLEFT", -4, -6)
+
+        local group = CreateFrame("Frame", nil, content)
+        group:SetAllPoints(content)
+        local above = s.build and s.build(group, enable) or nil
+
+        local sizeLabel = Label(group, L.ICON_SIZE)
+        if above then
+            sizeLabel:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -12)
+        else
+            sizeLabel:SetPoint("TOPLEFT", enable, "BOTTOMLEFT", 4, -12)
+        end
+        local size, load = CreateNumberSlider(group, 200, ns.ICON_SIZE_MIN, ns.ICON_SIZE_MAX,
+            function() return s.config().iconSize end,
+            function(value)
+                s.config().iconSize = value
+                ns.ApplyExtras()
+            end)
+        size:SetPoint("TOPLEFT", sizeLabel, "BOTTOMLEFT", -4, -2)
+        loaders[#loaders + 1] = load
+
+        local unlock = CreateButton(group, L.UNLOCK_ICON, 120)
+        unlock:SetPoint("LEFT", size, "RIGHT", 64, 0)
+        unlock:SetScript("OnClick", function()
+            ns.SetExtrasUnlocked(s.key, not ns.IsExtrasUnlocked(s.key))
+        end)
+        extrasUnlockButtons[s.key] = unlock
+
+        local reset = CreateButton(group, L.RESET_POSITION, 120)
+        reset:SetPoint("LEFT", unlock, "RIGHT", 6, 0)
+        reset:SetScript("OnClick", function() ns.ResetExtrasPosition(s.key) end)
+
+        local preview = CreateButton(group, L.PREVIEW, 80)
+        preview:SetPoint("LEFT", reset, "RIGHT", 6, 0)
+        preview:SetScript("OnClick", function() ns.PreviewExtras(s.key) end)
+
+        local section = { header = header, enable = enable, group = group, last = size, config = s.config }
+        sections[#sections + 1] = section
+        return section
+    end
+
+    local battleShout = Section({
+        key = "battleShout", title = L.BATTLE_SHOUT, description = L.BATTLE_SHOUT_DESCRIPTION,
+        enableLabel = L.ENABLE_BATTLE_SHOUT, config = ns.BattleShoutConfig,
+        build = function(group, enable)
+            local hide = Checkbox(group, L.HIDE_WHILE_ACTIVE, ns.BattleShoutConfig, "hideActive")
+            hide:SetPoint("TOPLEFT", enable, "BOTTOMLEFT", 0, 0)
+            local glowLabel = Label(group, L.ICON_GLOW)
+            glowLabel:SetPoint("TOPLEFT", hide, "BOTTOMLEFT", 4, -8)
+            local glow = CreateRadioDropdown(group, 160,
+                function() return ns.GLOW_STYLES end,
+                function() return ns.BattleShoutConfig().glow end,
+                function(value)
+                    ns.BattleShoutConfig().glow = value
+                    ns.ApplyExtras()
+                end)
+            glow:SetPoint("TOPLEFT", glowLabel, "BOTTOMLEFT", 0, -6)
+            menus[#menus + 1] = glow
+            return glow
+        end,
+    })
+    battleShout.header:SetPoint("TOPLEFT", divider, "BOTTOMLEFT", 0, -14)
+
+    Section({
+        key = "weaponEnhancement", title = L.WEAPON_ENHANCEMENT, description = L.WEAPON_ENHANCEMENT_DESCRIPTION,
+        enableLabel = L.ENABLE_WEAPON_ENHANCEMENT, config = ns.WeaponEnhancementConfig,
+    })
+
+    Relayout = function()
+        local prev
+        for _, s in ipairs(sections) do
+            local on = s.config().enabled and true or false
+            s.group:SetShown(on)
+            if prev then
+                s.header:ClearAllPoints()
+                if prev.config().enabled then
+                    s.header:SetPoint("TOPLEFT", prev.last, "BOTTOMLEFT", 4, -24)
+                else
+                    s.header:SetPoint("TOPLEFT", prev.enable, "BOTTOMLEFT", 4, -16)
+                end
+            end
+            prev = s
+        end
+        -- The page ends just below its last line, so the scroll bar fits.
+        local final = sections[#sections]
+        local last = final.config().enabled and final.last or final.enable
+        local top, bottom = content:GetTop(), last:GetBottom()
+        if top and bottom then content:SetHeight(top - bottom + 24) end
+    end
+
+    return function()
+        for _, load in ipairs(loaders) do load() end
+        for _, dd in ipairs(menus) do dd:GenerateMenu() end
+        for key in pairs(extrasUnlockButtons) do ns.OnExtrasUnlockChanged(key, ns.IsExtrasUnlocked(key)) end
+        spacingBox:GetScript("OnShow")(spacingBox)
+        RefreshGroupControls()
+        Relayout()
+    end
+end
+
+--------------------------------------------------------------------------------
 -- The profile dialog: one small window for naming a profile, confirming a
 -- delete or reset, and showing or pasting an export string.
 --------------------------------------------------------------------------------
@@ -1218,6 +1427,7 @@ function ns.CreateOptions()
     for _, ability in ipairs(ns.ABILITIES) do
         refreshers[ability.key] = BuildAbilityPage(AddTab(ability.key, ability.name, 1680), ability)
     end
+    refreshers.extras = BuildExtrasPage(AddTab("extras", L.EXTRAS, 500))
 
     panel:SetScript("OnShow", function() SelectTab(selected) end)
 

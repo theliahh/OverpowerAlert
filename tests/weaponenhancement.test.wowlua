@@ -1,0 +1,298 @@
+-- Weapon Enhancement reminder (Extras tab): out of combat, an equipped melee
+-- weapon with no temporary enchant and a fitting stone in the bags shows the
+-- stone; clicking it puts the stone on that weapon.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior", timeout = 120 })
+
+local _, ns = ...
+
+local MH, OH = 16, 17
+local SWORD, SWORD2, MACE, STAFF, FIST, SHIELD, TWOHAND, POLE = 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008
+local ITEMS = {
+    [SWORD] = { 2, 7 }, [SWORD2] = { 2, 7 }, [MACE] = { 2, 4 }, [STAFF] = { 2, 10 },
+    [FIST] = { 2, 13 }, [SHIELD] = { 4, 6 }, [TWOHAND] = { 2, 8 }, [POLE] = { 2, 20 },
+}
+local DENSE_SHARP, SOLID_SHARP, HEAVY_WEIGHT, ELEMENTAL, CONSECRATED = 12404, 7964, 3241, 18262, 23122
+
+local weapons, enchantLeft, bags = {}, {}, {}
+local secretRead = false
+local waited = false
+
+@beforeEach
+local function setup()
+    weapons, enchantLeft, bags = {}, { [0] = 0, [1] = 0 }, {}
+    secretRead = false
+    mock.fake("GetInventoryItemID", function(unit, slot)
+        if unit ~= "player" then return nil end
+        return weapons[slot]
+    end)
+    mock.stub(C_Item, "GetItemInfoInstant", function(id)
+        local item = ITEMS[id]
+        if not item then return nil end
+        return id, "", "", "", 134400, item[1], item[2]
+    end)
+    mock.stub(C_Item, "GetWeaponEnchantInfo", function(slot)
+        local left = enchantLeft[slot] or 0
+        local list = { { hasEnchant = left > 0, enchantType = Enum.ItemEnchantType.Temporary, timeLeft = left } }
+        if secretRead then return mock.secret(list) end
+        return list
+    end)
+    mock.stub(C_Item, "GetItemCount", function(id) return bags[id] or 0 end)
+    ns.WeaponEnhancementConfig().enabled = true
+    ns.ApplyExtras()
+    -- Past the settle time after login, except straight after the reload
+    -- that tests it.
+    if not waited and not OverpowerAlertDB.settleTest then mock.waitSeconds(6) end
+    waited = true
+end
+
+@afterEach
+local function settle()
+    if InCombatLockdown() then mock.player:leaveCombat() end
+    weapons, bags = {}, {}
+    ns.SetExtrasUnlocked("weaponEnhancement", false)
+    ns.ResetProfile()
+    mock.waitSeconds(0.6)
+end
+
+local function icon()
+    return _G["OverpowerAlertWeaponEnhancementButton"]
+end
+
+-- Equipment or bags changed; the reminder catches up.
+local function changed()
+    mock.fireUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+    mock.fireEvent("BAG_UPDATE_DELAYED")
+    mock.waitSeconds(0.6)
+end
+
+local function macro()
+    return icon():GetAttribute("macrotext1")
+end
+
+@test("an unenchanted sword with Solid and Dense Sharpening Stones carried offers the Dense one on the main hand")
+local function bestStone()
+    weapons[MH] = SWORD
+    bags[SOLID_SHARP], bags[DENSE_SHARP] = 2, 1
+    changed()
+    expect(icon()).toBeShown()
+    expect(icon():GetAttribute("type1")).toBe("macro")
+    expect(macro()).toBe("/use item:12404\n/use 16")
+end
+
+@test("a mace with only sharpening stones shows nothing; with a weightstone it offers that")
+local function bluntWeapon()
+    weapons[MH] = MACE
+    bags[DENSE_SHARP] = 1
+    changed()
+    expect(icon()).never.toBeShown()
+    bags[HEAVY_WEIGHT] = 1
+    changed()
+    expect(icon()).toBeShown()
+    expect(macro()).toBe("/use item:3241\n/use 16")
+end
+
+@test("staves and fist weapons take weightstones too")
+local function staffAndFist()
+    bags[HEAVY_WEIGHT] = 1
+    weapons[MH] = STAFF
+    changed()
+    expect(macro()).toBe("/use item:3241\n/use 16")
+    weapons[MH] = FIST
+    changed()
+    expect(macro()).toBe("/use item:3241\n/use 16")
+end
+
+@test("Elemental fits any weapon, then Consecrated")
+local function anyWeaponStones()
+    weapons[MH] = MACE
+    bags[CONSECRATED] = 1
+    changed()
+    expect(macro()).toBe("/use item:23122\n/use 16")
+    bags[ELEMENTAL] = 1
+    changed()
+    expect(macro()).toBe("/use item:18262\n/use 16")
+end
+
+@test("dual swords: the main hand first, then the off hand")
+local function dualWield()
+    weapons[MH], weapons[OH] = SWORD, SWORD2
+    bags[DENSE_SHARP] = 2
+    changed()
+    expect(macro()).toBe("/use item:12404\n/use 16")
+    enchantLeft[0] = 1800000
+    changed()
+    expect(macro()).toBe("/use item:12404\n/use 17")
+    enchantLeft[1] = 1800000
+    changed()
+    expect(icon()).never.toBeShown()
+end
+
+@test("any temporary enchant counts, an oil included")
+local function oilCounts()
+    weapons[MH] = SWORD
+    bags[DENSE_SHARP] = 1
+    enchantLeft[0] = 600000 -- an oil reads as a temporary enchant like a stone
+    changed()
+    expect(icon()).never.toBeShown()
+end
+
+@test("a secret enchant read shows nothing and raises no error")
+local function secretEnchant()
+    weapons[MH] = SWORD
+    bags[DENSE_SHARP] = 1
+    secretRead = true
+    changed()
+    expect(icon()).never.toBeShown()
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("shields, empty off hands and fishing poles are skipped")
+local function notWeapons()
+    bags[DENSE_SHARP], bags[HEAVY_WEIGHT] = 1, 1
+    weapons[MH], weapons[OH] = SWORD, SHIELD
+    enchantLeft[0] = 1800000
+    changed()
+    expect(icon()).never.toBeShown()
+    weapons[MH], weapons[OH] = TWOHAND, nil
+    enchantLeft[0] = 1800000
+    changed()
+    expect(icon()).never.toBeShown()
+    weapons[MH] = POLE
+    enchantLeft[0] = 0
+    changed()
+    expect(icon()).never.toBeShown()
+end
+
+@test("with no fitting stone it hides; picking one up shows it")
+local function noStone()
+    weapons[MH] = SWORD
+    changed()
+    expect(icon()).never.toBeShown()
+    bags[SOLID_SHARP] = 1
+    changed()
+    expect(icon()).toBeShown()
+    expect(macro()).toBe("/use item:7964\n/use 16")
+end
+
+@test("combat hides it; leaving combat brings it back")
+local function combat()
+    weapons[MH] = SWORD
+    bags[DENSE_SHARP] = 1
+    changed()
+    expect(icon()).toBeShown()
+    mock.player:enterCombat()
+    mock.waitSeconds(0.6)
+    expect(icon()).never.toBeShown()
+    mock.player:leaveCombat()
+    mock.waitSeconds(0.6)
+    expect(icon()).toBeShown()
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("the combat-only setting doesn't hide it")
+local function ignoresCombatOnly()
+    ns.SetCombatOnly(true)
+    weapons[MH] = SWORD
+    bags[DENSE_SHARP] = 1
+    changed()
+    expect(icon()).toBeShown()
+    ns.SetCombatOnly(false)
+end
+
+@test("a size change in combat waits for combat to end")
+local function resizeInCombat()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    ns.WeaponEnhancementConfig().iconSize = 70
+    ns.ApplyExtras()
+    expect(math.floor(icon():GetWidth() + 0.5)).toBe(48)
+    mock.player:leaveCombat()
+    mock.waitFrames(2)
+    expect(math.floor(icon():GetWidth() + 0.5)).toBe(70)
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("entering combat while unlocked or previewing locks it and hides it first")
+local function unlockedIntoCombat()
+    ns.SetExtrasUnlocked("weaponEnhancement", true)
+    expect(icon()).toBeShown()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(ns.IsExtrasUnlocked("weaponEnhancement")).toBe(false)
+    expect(icon()).never.toBeShown()
+    mock.player:leaveCombat()
+    mock.waitFrames(2)
+
+    ns.PreviewExtras("weaponEnhancement")
+    expect(icon()).toBeShown()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(icon()).never.toBeShown()
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("without C_Item's enchant reader, the older one is read hand by hand")
+local function globalFallback()
+    local main, off = false, true
+    local reader = C_Item.GetWeaponEnchantInfo
+    C_Item.GetWeaponEnchantInfo = nil -- a client without it
+    mock.fake("GetWeaponEnchantInfo", function()
+        return main, main and 1800000 or 0, 0, 0, off, off and 1800000 or 0, 0, 0
+    end)
+    weapons[MH], weapons[OH] = SWORD, SWORD2
+    bags[DENSE_SHARP] = 1
+    changed()
+    expect(icon()).toBeShown()
+    expect(macro()).toBe("/use item:12404\n/use 16") -- the bare main hand, though the off hand has one
+    main, off = true, false
+    changed()
+    C_Item.GetWeaponEnchantInfo = reader
+    expect(icon()).toBeShown()
+    expect(macro()).toBe("/use item:12404\n/use 17")
+end
+
+@test("unlocking in combat is refused")
+local function unlockInCombat()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    ns.SetExtrasUnlocked("weaponEnhancement", true)
+    expect(ns.IsExtrasUnlocked("weaponEnhancement")).toBe(false)
+end
+
+@test("unlocked it shows a placeholder that does nothing when clicked; locking restores the action")
+local function placeholder()
+    ns.SetExtrasUnlocked("weaponEnhancement", true)
+    expect(icon()).toBeShown()
+    expect(icon():GetAttribute("type1")).toBe(nil)
+    ns.SetExtrasUnlocked("weaponEnhancement", false)
+    expect(icon()).never.toBeShown()
+
+    weapons[MH] = SWORD
+    bags[DENSE_SHARP] = 1
+    changed()
+    ns.SetExtrasUnlocked("weaponEnhancement", true)
+    expect(icon():GetAttribute("type1")).toBe(nil)
+    ns.SetExtrasUnlocked("weaponEnhancement", false)
+    mock.waitFrames(2)
+    expect(icon():GetAttribute("type1")).toBe("macro")
+    expect(macro()).toBe("/use item:12404\n/use 16")
+end
+
+@test("just after a login or reload it waits before showing")
+local function settleAfterLogin()
+    if not OverpowerAlertDB.settleTest then
+        OverpowerAlertDB.settleTest = true
+        mock.reloadUI() -- the test runs again from the top, just after the reload
+        return
+    end
+    OverpowerAlertDB.settleTest = nil
+    weapons[MH] = SWORD
+    bags[DENSE_SHARP] = 1
+    changed()
+    expect(icon()).never.toBeShown()
+    mock.waitSeconds(5)
+    expect(icon()).toBeShown()
+end

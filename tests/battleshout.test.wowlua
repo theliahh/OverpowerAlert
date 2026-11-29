@@ -1,0 +1,317 @@
+-- Battle Shout reminder (Extras tab): grey while the buff is missing, glowing
+-- with 30 seconds or less left. In combat the game hides the player's auras,
+-- so there the icon follows the player's own Battle Shout casts.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior", timeout = 400 })
+
+local _, ns = ...
+
+local RANKS = { 25289, 11551, 11550, 11549, 6192, 5242, 6673 }
+local IS_RANK = {}
+for _, id in ipairs(RANKS) do IS_RANK[id] = true end
+
+local known = true
+local buff = { untilTime = 0, duration = 120, source = "player", spellId = 25289 }
+local realIsPlayerSpell = IsPlayerSpell
+
+@beforeEach
+local function setup()
+    known = true
+    buff.untilTime, buff.duration, buff.source, buff.spellId = 0, 120, "player", 25289
+    mock.fake("IsPlayerSpell", function(id)
+        if IS_RANK[id] then return known and id == 25289 end
+        return realIsPlayerSpell(id)
+    end)
+    mock.stub(C_UnitAuras, "GetPlayerAuraBySpellID", function(id)
+        if id ~= buff.spellId or GetTime() >= buff.untilTime then return nil end
+        if InCombatLockdown() then return nil end -- hidden in combat, as seen in game
+        return mock.partial({
+            spellId = id, expirationTime = buff.untilTime,
+            duration = buff.duration, sourceUnit = buff.source,
+        })
+    end)
+    mock.fireEvent("SPELLS_CHANGED")
+    -- The reminder keeps what it last read; tell it the buff is gone.
+    mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    ns.BattleShoutConfig().enabled = true
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+end
+
+@afterEach
+local function settle()
+    buff.untilTime = 0
+    if InCombatLockdown() then mock.player:leaveCombat() end
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+    mock.waitFrames(2)
+end
+
+local function icon()
+    return _G["OverpowerAlertBattleShoutFrame"]
+end
+
+local function grey()
+    return icon().texture:IsDesaturated() == true
+end
+
+local function glowing()
+    local f = icon()
+    for _, key in ipairs({ "_ProcGlow", "_ButtonGlow", "_PixelGlow", "_AutoCastGlow" }) do
+        local g = f[key]
+        if g and g:IsShown() and g:GetParent() == f then return true end
+    end
+    return false
+end
+
+-- The countdown's text, or nil while it's hidden.
+local function timeLeft()
+    local fs = icon().timer
+    if not fs:IsShown() then return nil end
+    return fs:GetText()
+end
+
+-- The buff lands (or changes) with `left` seconds to go.
+local function setBuff(left, duration, source, spellId)
+    buff.untilTime = GetTime() + left
+    buff.duration = duration or buff.duration
+    buff.source = source or "player"
+    buff.spellId = spellId or 25289
+    mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    mock.waitFrames(2)
+end
+
+local function shout()
+    mock.fireUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 6673)
+    mock.waitFrames(2)
+end
+
+@test("off: the icon never shows, buff or not")
+local function off()
+    ns.BattleShoutConfig().enabled = false
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+    expect(icon()).never.toBeShown()
+    setBuff(20)
+    expect(icon()).never.toBeShown()
+end
+
+@test("on with no buff: grey, no glow")
+local function missing()
+    expect(icon()).toBeShown()
+    expect(grey()).toBe(true)
+    expect(glowing()).toBe(false)
+end
+
+@test("buff with 90 s left: full colour, no glow; hidden with hide-while-active on")
+local function active()
+    setBuff(90)
+    expect(icon()).toBeShown()
+    expect(grey()).toBe(false)
+    expect(glowing()).toBe(false)
+    ns.BattleShoutConfig().hideActive = true
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+    expect(icon()).never.toBeShown()
+end
+
+@test("with 30 s left it glows, even with hide-while-active on; when it ends it turns grey")
+local function expiring()
+    ns.BattleShoutConfig().hideActive = true
+    ns.ApplyExtras()
+    setBuff(31)
+    expect(icon()).never.toBeShown()
+    mock.waitSeconds(1.5)
+    expect(icon()).toBeShown()
+    expect(grey()).toBe(false)
+    expect(glowing()).toBe(true)
+    mock.waitSeconds(30)
+    expect(icon()).toBeShown()
+    expect(grey()).toBe(true)
+    expect(glowing()).toBe(false)
+end
+
+@test("turning it off while it glows leaves no glow behind when it comes back")
+local function noStaleGlow()
+    setBuff(20)
+    expect(glowing()).toBe(true)
+    ns.BattleShoutConfig().enabled = false
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+    expect(icon()).never.toBeShown()
+    buff.untilTime = 0
+    mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    ns.BattleShoutConfig().enabled = true
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+    expect(icon()).toBeShown()
+    expect(grey()).toBe(true)
+    expect(glowing()).toBe(false)
+end
+
+@test("while the buff is up a countdown shows the time left; missing shows none")
+local function countdown()
+    expect(timeLeft()).toBe(nil)
+    setBuff(90)
+    expect(timeLeft()).toBe("1:30")
+    mock.waitSeconds(1.5)
+    expect(timeLeft()).toBe("1:29")
+    setBuff(20)
+    expect(timeLeft()).toBe("20")
+    mock.waitSeconds(1.5)
+    expect(timeLeft()).toBe("19")
+    mock.waitSeconds(19)
+    expect(grey()).toBe(true)
+    expect(timeLeft()).toBe(nil)
+end
+
+@test("in combat the countdown follows the player's own cast")
+local function countdownInCombat()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(timeLeft()).toBe(nil)
+    shout()
+    expect(timeLeft()).toBe("2:00")
+    mock.waitSeconds(60.5)
+    expect(timeLeft()).toBe("60")
+end
+
+@test("a preview counts down from a sample time; unlocked shows the sample")
+local function countdownSample()
+    ns.PreviewExtras("battleShout")
+    mock.waitFrames(2)
+    expect(timeLeft()).toBe("25")
+    mock.waitSeconds(1.5)
+    expect(timeLeft()).toBe("24")
+    mock.waitSeconds(2)
+    ns.SetExtrasUnlocked("battleShout", true)
+    expect(timeLeft()).toBe("25")
+    ns.SetExtrasUnlocked("battleShout", false)
+    mock.waitFrames(2)
+    expect(timeLeft()).toBe(nil) -- back to missing
+end
+
+@test("a lower rank, or another warrior's shout, counts")
+local function anyRankAnyCaster()
+    setBuff(90, 120, "party1", 6673)
+    expect(grey()).toBe(false)
+end
+
+@test("in combat it follows the time read before the pull, and an own cast restarts it")
+local function inCombat()
+    setBuff(100)
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(grey()).toBe(false)
+    mock.waitSeconds(71)
+    expect(glowing()).toBe(true)
+    shout()
+    expect(glowing()).toBe(false)
+    expect(grey()).toBe(false)
+    mock.waitSeconds(89)
+    expect(glowing()).toBe(false)
+    mock.waitSeconds(2)
+    expect(glowing()).toBe(true)
+end
+
+@test("in combat with nothing read yet, an own cast starts a 120 s timer")
+local function castFirst()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(grey()).toBe(true)
+    shout()
+    expect(grey()).toBe(false)
+    mock.waitSeconds(89)
+    expect(glowing()).toBe(false)
+    mock.waitSeconds(2)
+    expect(glowing()).toBe(true)
+    mock.waitSeconds(30)
+    expect(grey()).toBe(true)
+end
+
+@test("when combat ends a fresh read corrects the in-combat guess")
+local function correctsAfterCombat()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    shout() -- thinks 120 s
+    buff.untilTime = 0 -- but the buff is gone (cancelled, or never landed)
+    mock.waitSeconds(5)
+    expect(grey()).toBe(false)
+    mock.player:leaveCombat()
+    mock.waitFrames(3)
+    expect(grey()).toBe(true)
+end
+
+@test("the duration of the player's own shout is learned for in-combat casts")
+local function learnsDuration()
+    setBuff(156, 156, "player")
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    shout()
+    mock.waitSeconds(125)
+    expect(glowing()).toBe(false)
+    mock.waitSeconds(2)
+    expect(glowing()).toBe(true)
+end
+
+@test("another warrior's longer shout doesn't change the timer for the player's own casts")
+local function othersDurationIgnored()
+    setBuff(90, 120, "player") -- the player's own shout lasts 120 s
+    setBuff(180, 180, "party1")
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    shout()
+    mock.waitSeconds(91)
+    expect(glowing()).toBe(true)
+end
+
+@test("not knowing Battle Shout keeps the icon hidden")
+local function unknownSpell()
+    known = false
+    mock.fireEvent("SPELLS_CHANGED")
+    mock.waitFrames(2)
+    expect(icon()).never.toBeShown()
+end
+
+@test("the combat-only setting doesn't hide it")
+local function ignoresCombatOnly()
+    ns.SetCombatOnly(true)
+    mock.waitFrames(2)
+    expect(icon()).toBeShown()
+    ns.SetCombatOnly(false)
+end
+
+@test("switching profile applies that profile's on/off, size and position")
+local function profileSwitch()
+    ns.BattleShoutConfig().iconSize = 70
+    ns.ApplyExtras()
+    ns.NewProfile("Off")
+    mock.waitFrames(2)
+    expect(icon()).never.toBeShown()
+    ns.SetProfile("Default")
+    mock.waitFrames(2)
+    expect(icon()).toBeShown()
+    expect(math.floor(icon():GetWidth() + 0.5)).toBe(70)
+end
+
+@test("unlock shows the move backdrop and saves the dragged spot; reset puts it back")
+local function moving()
+    ns.SetExtrasUnlocked("battleShout", true)
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(true)
+    mock.drag(icon(), 40, -20)
+    local pos = ns.BattleShoutConfig().iconPos
+    expect(pos ~= nil).toBe(true)
+    ns.SetExtrasUnlocked("battleShout", false)
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(false)
+    ns.ResetExtrasPosition("battleShout")
+    expect(ns.BattleShoutConfig().iconPos).toBe(nil)
+    local point, _, _, x, y = icon():GetPoint(1)
+    expect(point).toBe("CENTER")
+    expect(x).toBe(-60)
+    expect(y).toBe(-150)
+end

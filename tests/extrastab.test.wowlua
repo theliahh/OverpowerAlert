@@ -1,0 +1,154 @@
+-- The Extras tab: the Battle Shout and Weapon Enhancement reminders' settings.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+@afterEach
+local function reset()
+    ns.SetExtrasUnlocked("battleShout", false)
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+end
+
+local function TextOf(region)
+    if region.label and region.label.GetText then return region.label:GetText() end
+    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
+    if region.GetText then return region:GetText() end
+end
+
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+-- The Extras page: the frame holding the Battle Shout checkbox.
+local function Page()
+    local f = EnumerateFrames()
+    while f do
+        if f.label and f.label.GetText and f.label:GetText() == L.ENABLE_BATTLE_SHOUT then return f:GetParent() end
+        f = EnumerateFrames(f)
+    end
+end
+
+-- Every widget on the Extras page showing exactly `text`, in page order.
+local function FindAll(text)
+    local found = {}
+    Each(Page(), function(region)
+        if TextOf(region) == text then found[#found + 1] = region end
+    end)
+    return found
+end
+
+local function Find(text)
+    local found = FindAll(text)[1]
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+local function Tab(text)
+    local panel = Page():GetParent():GetParent() -- page > scroll frame > panel
+    for _, child in ipairs({ panel:GetChildren() }) do
+        if child.GetText and child:GetText() == text then return child end
+    end
+end
+
+local function Open()
+    ns.OpenOptions()
+    local tab = Tab(L.EXTRAS)
+    if tab:IsEnabled() then mock.click(tab) end
+    ns.RefreshOptions()
+end
+
+@test("the Extras tab comes after the ability tabs and opens its page")
+local function tabOrder()
+    Open()
+    local extras, execute = Tab(L.EXTRAS), Tab(L.EXECUTE)
+    expect(extras ~= nil).toBe(true)
+    expect(extras:GetLeft() > execute:GetLeft()).toBe(true)
+    expect(Find(L.ENABLE_BATTLE_SHOUT)).toBeVisible()
+    expect(Find(L.ENABLE_WEAPON_ENHANCEMENT)).toBeVisible()
+end
+
+@test("Battle Shout's settings show only while it's on, and the next section closes up under it")
+local function collapses()
+    Open()
+    local hide = Find(L.HIDE_WHILE_ACTIVE)
+    local heading = Find(L.WEAPON_ENHANCEMENT)
+    expect(hide).never.toBeVisible()
+    local closed = heading:GetTop()
+    mock.click(Find(L.ENABLE_BATTLE_SHOUT))
+    expect(ns.BattleShoutConfig().enabled).toBe(true)
+    expect(hide).toBeVisible()
+    expect(Find(L.ICON_GLOW)).toBeVisible()
+    expect(heading:GetTop() < closed).toBe(true)
+    mock.click(Find(L.ENABLE_BATTLE_SHOUT))
+    expect(hide).never.toBeVisible()
+    expect(heading:GetTop()).toBe(closed)
+end
+
+@test("ticking Hide while active saves it and hides an active icon at once")
+local function hideActive()
+    mock.stub(C_UnitAuras, "GetPlayerAuraBySpellID", function(id)
+        if id ~= 25289 then return nil end
+        return mock.partial({ spellId = id, expirationTime = GetTime() + 100, duration = 120, sourceUnit = "player" })
+    end)
+    mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
+    mock.fireEvent("SPELLS_CHANGED")
+    mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    ns.BattleShoutConfig().enabled = true
+    Open()
+    ns.ApplyExtras()
+    expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
+    mock.click(Find(L.HIDE_WHILE_ACTIVE))
+    expect(ns.BattleShoutConfig().hideActive).toBe(true)
+    expect(_G["OverpowerAlertBattleShoutFrame"]).never.toBeShown()
+end
+
+@test("switching profile reloads the tab from the new profile")
+local function profileSwitch()
+    ns.NewProfile("On")
+    ns.BattleShoutConfig().enabled = true
+    ns.WeaponEnhancementConfig().enabled = true
+    Open()
+    expect(Find(L.ENABLE_BATTLE_SHOUT):GetChecked()).toBe(true)
+    expect(Find(L.HIDE_WHILE_ACTIVE)).toBeVisible()
+    ns.SetProfile("Default")
+    expect(Find(L.ENABLE_BATTLE_SHOUT):GetChecked()).toBe(false)
+    expect(Find(L.ENABLE_WEAPON_ENHANCEMENT):GetChecked()).toBe(false)
+    expect(Find(L.HIDE_WHILE_ACTIVE)).never.toBeVisible()
+end
+
+@test("the Unlock button moves the icon and switches to Lock")
+local function unlockButton()
+    ns.BattleShoutConfig().enabled = true
+    Open()
+    local unlock = FindAll(L.UNLOCK_ICON)[1]
+    mock.click(unlock)
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(true)
+    expect(unlock:GetText()).toBe(L.LOCK_ICON)
+    mock.click(unlock)
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(false)
+    expect(unlock:GetText()).toBe(L.UNLOCK_ICON)
+end
+
+@test("locked, the reminders sit under the game's windows; unlocked, above them to drag")
+local function underWindows()
+    local shout = _G["OverpowerAlertBattleShoutFrame"]
+    local weapon = _G["OverpowerAlertWeaponEnhancementButton"]
+    expect(shout:GetFrameStrata()).toBe("LOW")
+    expect(weapon:GetFrameStrata()).toBe("LOW")
+    ns.SetExtrasUnlocked("battleShout", true)
+    expect(shout:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    ns.SetExtrasUnlocked("battleShout", false)
+    expect(shout:GetFrameStrata()).toBe("LOW")
+end

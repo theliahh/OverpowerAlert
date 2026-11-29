@@ -1,0 +1,173 @@
+-- Extras tab icon positions: each reminder at its own spot, or grouped side by
+-- side from one spot of their own, like the proc icons.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior", timeout = 120 })
+
+local _, ns = ...
+
+local SWORD, DENSE_SHARP = 1001, 12404
+local weapons, bags = {}, {}
+local waited = false
+
+@beforeEach
+local function setup()
+    weapons, bags = {}, {}
+    mock.fake("GetInventoryItemID", function(unit, slot)
+        if unit ~= "player" then return nil end
+        return weapons[slot]
+    end)
+    mock.stub(C_Item, "GetItemInfoInstant", function(id)
+        if id ~= SWORD then return nil end
+        return id, "", "", "", 134400, 2, 7
+    end)
+    mock.stub(C_Item, "GetWeaponEnchantInfo", function()
+        return { { hasEnchant = false, enchantType = Enum.ItemEnchantType.Temporary, timeLeft = 0 } }
+    end)
+    mock.stub(C_Item, "GetItemCount", function(id) return bags[id] or 0 end)
+    mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
+    mock.stub(C_UnitAuras, "GetPlayerAuraBySpellID", function() return nil end)
+    mock.fireEvent("SPELLS_CHANGED")
+    mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    if not waited then mock.waitSeconds(6) end -- past the settle time after login
+    waited = true
+end
+
+@afterEach
+local function reset()
+    if InCombatLockdown() then mock.player:leaveCombat() end
+    ns.LockAllExtras()
+    weapons, bags = {}, {}
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+    ns.SetExtrasLayout("separate")
+    mock.waitSeconds(0.6)
+end
+
+local function shout() return _G["OverpowerAlertBattleShoutFrame"] end
+local function weapon() return _G["OverpowerAlertWeaponEnhancementButton"] end
+
+local function centre(f)
+    local x, y = f:GetCenter()
+    return math.floor(x + 0.5), math.floor(y + 0.5)
+end
+
+-- Both reminders on; Battle Shout up (missing) first, then the stone.
+local function bothUp()
+    ns.BattleShoutConfig().enabled = true
+    ns.WeaponEnhancementConfig().enabled = true
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+    weapons[16] = SWORD
+    bags[DENSE_SHARP] = 1
+    mock.fireUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+    mock.waitSeconds(0.6)
+    expect(shout()).toBeShown()
+    expect(weapon()).toBeShown()
+end
+
+@test("separate is the default, and each icon keeps its own spot")
+local function separateDefault()
+    expect(ns.ExtrasConfig().iconLayout).toBe("separate")
+    bothUp()
+    local sx = centre(shout())
+    local wx = centre(weapon())
+    expect(wx - sx).toBe(60) -- the default spots: -60 and 0 from the centre
+end
+
+@test("grouped, they sit side by side in the order they came up, and close up when one goes")
+local function grouped()
+    ns.SetExtrasLayout("group")
+    bothUp()
+    local sx, sy = centre(shout())
+    local wx, wy = centre(weapon())
+    expect(wx - sx).toBe(48 + 6) -- one icon and the gap to the right
+    expect(wy).toBe(sy)
+    ns.BattleShoutConfig().enabled = false
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+    expect(shout()).never.toBeShown()
+    expect(centre(weapon())).toBe(sx) -- the stone moved onto the spot
+end
+
+@test("the grow direction and spacing are the Extras group's own")
+local function growAndSpacing()
+    ns.SetExtrasLayout("group")
+    ns.ExtrasConfig().groupGrow = "DOWN"
+    ns.ExtrasConfig().groupSpacing = 10
+    ns.General().groupGrow = "RIGHT" -- the proc icons' setting doesn't matter
+    bothUp()
+    local sx, sy = centre(shout())
+    local wx, wy = centre(weapon())
+    expect(wx).toBe(sx)
+    expect(sy - wy).toBe(48 + 10)
+end
+
+@test("unlocking any reminder unlocks the group; dragging it saves the spot; reset puts it back")
+local function unlockGroup()
+    ns.SetExtrasLayout("group")
+    ns.BattleShoutConfig().enabled = true
+    ns.WeaponEnhancementConfig().enabled = true
+    ns.ApplyExtras()
+    ns.SetExtrasUnlocked("weaponEnhancement", true)
+    expect(ns.IsExtrasUnlocked("group")).toBe(true)
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(true)
+    -- Every reminder that's on shows, so the layout can be seen, and clicking
+    -- the stone does nothing.
+    expect(shout()).toBeShown()
+    expect(weapon()).toBeShown()
+    expect(weapon():GetAttribute("type1")).toBe(nil)
+    local before = centre(shout())
+    mock.drag(_G["OverpowerAlertExtrasGroupFrame"]:GetChildren(), 40, 0)
+    expect(ns.ExtrasConfig().groupPos ~= nil).toBe(true)
+    -- The drag is in screen pixels; positions are in the UI's scaled units.
+    expect(centre(shout()) - before).toBe(math.floor(40 / UIParent:GetEffectiveScale() + 0.5))
+    ns.SetExtrasUnlocked("group", false)
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(false)
+    ns.ResetExtrasPosition("battleShout")
+    expect(ns.ExtrasConfig().groupPos).toBe(nil)
+end
+
+@test("entering combat with the group unlocked locks it and hides the stone, without errors")
+local function combatLocks()
+    ns.SetExtrasLayout("group")
+    bothUp()
+    ns.SetExtrasUnlocked("group", true)
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(ns.IsExtrasUnlocked("group")).toBe(false)
+    expect(weapon()).never.toBeShown()
+    expect(shout()).toBeShown()
+    ns.SetExtrasUnlocked("group", true) -- refused in combat
+    expect(ns.IsExtrasUnlocked("group")).toBe(false)
+    ns.ResetExtrasPosition("group") -- waits for combat to end
+    mock.player:leaveCombat()
+    mock.waitSeconds(0.6)
+    expect(weapon()).toBeShown()
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("back to separate, each icon returns to its own spot")
+local function backToSeparate()
+    ns.SetExtrasLayout("group")
+    bothUp()
+    ns.SetExtrasLayout("separate")
+    mock.waitFrames(2)
+    local point, _, _, x, y = shout():GetPoint(1)
+    expect(point).toBe("CENTER")
+    expect(x).toBe(-60)
+    expect(y).toBe(-150)
+end
+
+@test("the layout is saved per profile")
+local function perProfile()
+    ns.SetExtrasLayout("group")
+    ns.NewProfile("Separate")
+    expect(ns.ExtrasConfig().iconLayout).toBe("separate")
+    ns.SetProfile("Default")
+    expect(ns.ExtrasConfig().iconLayout).toBe("group")
+end

@@ -79,6 +79,16 @@ There's also a tab for each ability, and every setting below is set separately f
 - **How long they stay up:** the text and icon stay up while the ability's opening lasts, in any stance: 5 seconds after your target's dodge for Overpower, or after your last block, dodge or parry for Revenge. They fade as soon as you use the ability.
 - **Moving the text or icon:** click **Unlock Text** or **Unlock Icon**, drag the highlighted box where you want it, then right-click it to lock. For an icon on the nameplate, this sets its fallback position. **Reset Position** puts it back in the default spot, and **Preview** shows it as it will appear.
 
+The **Extras** tab holds reminders that aren't procs. Both are off by default, ignore "only show alerts in combat", and are saved in your profile. Each has an icon size, **Unlock Icon** (drag, then right-click to lock), **Reset Position** and **Preview**. The icons sit under the game's windows, such as the quest log and bags.
+
+**Icon positions** at the top of the tab works like the one on the General tab, with a group of its own, apart from the proc icons. **Separate** keeps each reminder at its own spot. **Grouped** puts the reminders that are up side by side from one spot, in the grow direction and spacing you pick; **Unlock Icons** (or any reminder's **Unlock Icon**) moves the whole group. The group can't be moved in combat, because it holds the Weapon Enhancement button.
+
+- **Battle Shout:** shows the Battle Shout icon greyed out while the buff is missing. With 30 seconds or less left it shows in full colour and glows, in the glow style you pick. Otherwise it shows in full colour, or is hidden if you tick **Hide while Battle Shout is active**. Any rank counts, cast by you or another warrior. It only shows once you know Battle Shout. While the buff is up, the icon counts down the time left.
+- **Weapon Enhancement:** out of combat, when a main-hand or off-hand weapon has no temporary enchant and you carry a stone that fits it, shows that stone. Click it to put the stone on that weapon, main hand first.
+  - Sharpening stones fit axes, swords, daggers and polearms, weightstones fit maces, staves and fist weapons, and Elemental and Consecrated Sharpening Stones fit any of them. It uses the strongest one that fits (Dense, Solid, Heavy, Coarse, Rough), then Elemental, then Consecrated.
+  - Any temporary enchant counts as covered, so an oil won't be nagged about.
+  - It hides when combat starts, because the game locks clickable item buttons in combat, and comes back when combat ends. It also waits a few seconds after logging in, while your weapon's enchant loads.
+
 ## Slash commands
 
 Commands that take an ability accept `overpower` (or `op`), `revenge` (or `rev`) `victoryrush` (or `vr`) or `execute` (or `ex`).
@@ -100,6 +110,7 @@ On WoW Forever's client, addons can't read the combat log, so the addon pieces e
 - **Overpower:** a quirk carried over from the original game. An Overpower opening is tracked as a hidden combo point on your character, which appears when your target dodges your attack and lasts 5 seconds, whatever stance you're in.
 - **Rage threshold:** your rage is hidden from addons too, so it works like Execute in Defensive Stance: the game puts your rage through a curve and the result colours or fades the icon directly, without the addon ever reading it.
 - **All:** the ability turning usable in its own stance is used as a backup signal.
+- **Battle Shout reminder:** in combat the game hides your buffs from addons, so there the reminder times Battle Shout from your own casts, using the duration it last read from a shout of yours (Booming Voice makes it longer). Another warrior's shout during a fight isn't seen until combat ends, when it reads the buff again and corrects itself.
 
 It picks up whichever rank you've learned.
 

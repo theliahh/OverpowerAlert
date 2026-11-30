@@ -50,3 +50,19 @@ local function missing()
     setFont("A Font Pack That Was Uninstalled")
     expect(fontOf(label("Overpower"))).toBe(STANDARD_TEXT_FONT)
 end
+
+@test("the reminders' text (Battle Shout's countdown, Weapon Enhancement's hand) uses it too, sized to the icon")
+local function extras()
+    local path = ns.LSM:Fetch("font", "Morpheus")
+    setFont("Morpheus")
+    local hand = _G["OverpowerAlertWeaponEnhancementButton"].handLabel
+    expect(fontOf(_G["OverpowerAlertBattleShoutFrame"].timer)).toBe(path)
+    expect(fontOf(hand)).toBe(path)
+    ns.WeaponEnhancementConfig().iconSize = 80
+    ns.ApplyExtras()
+    local _, size = hand:GetFont()
+    expect(math.floor(size + 0.5)).toBe(20)
+    ns.WeaponEnhancementConfig().iconSize = 48
+    setFont("DEFAULT")
+    expect(fontOf(hand)).toBe(STANDARD_TEXT_FONT)
+end

@@ -194,7 +194,7 @@ function ns.ApplyFont()
         ns.ApplyTextStyle(ability.key)
         ns.ApplyIconStyle(ability.key)
     end
-    if ns.ApplyExtras then ns.ApplyExtras() end -- the Battle Shout countdown
+    if ns.ApplyExtras then ns.ApplyExtras() end -- the reminders' text
 end
 
 function ns.ShowText(abilityKey)

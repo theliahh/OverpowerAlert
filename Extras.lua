@@ -6,6 +6,9 @@ local L = ns.L -- all text lives in Strings.lua
 -- separate from Display.lua's ability elements. Both can be unlocked to move,
 -- reset and previewed from the Extras tab; positions and sizes live in the
 -- profile (ns.BattleShoutConfig, ns.WeaponEnhancementConfig).
+--
+-- A middle-click dismisses a reminder: it stays hidden until a fight that
+-- starts after the dismissal ends, the UI reloads, or its own buff is renewed.
 
 local TICK = 0.5         -- seconds between re-checks of time-based changes
 local PREVIEW_TIME = 3   -- seconds a preview stays up
@@ -154,6 +157,9 @@ local function ApplyPosition(icon)
         -- Sized like the ability icons' countdown.
         ns.SetFont(icon.timer, math.max(12, math.floor(cfg.iconSize * 0.4)), "THICKOUTLINE")
     end
+    if icon.handLabel then
+        ns.SetFont(icon.handLabel, math.max(10, math.floor(cfg.iconSize * 0.25)), "OUTLINE")
+    end
     if Grouped() then
         LayoutGroup() -- places it if it's up; it's placed when it shows otherwise
     else
@@ -193,6 +199,36 @@ local function ShowTimeLeft(icon)
     fs:SetShown(text ~= nil)
 end
 
+local function Previewing(icon)
+    return GetTime() < icon.previewUntil
+end
+
+-- Middle-click. A Weapon Enhancement button can't hide in combat, but it's
+-- never up then.
+local function Dismiss(icon)
+    if icon.unlocked or Previewing(icon) then return end
+    if icon.protected and InCombatLockdown() then return end
+    icon.dismissed, icon.foughtSince = true, false
+    if GameTooltip:IsOwned(icon.frame) then GameTooltip:Hide() end
+    icon.update()
+end
+
+-- Click-through icons catch the middle button on a layer that lets the other
+-- buttons through. That routing can't be set in combat, so an icon made in
+-- combat (a reload mid-fight) can't be dismissed until the fight ends.
+local function RouteCatcher(icon)
+    local c = icon.catcher
+    if not c or c.routed or InCombatLockdown() then return end
+    c:SetPassThroughButtons("LeftButton", "RightButton")
+    if c.SetMouseClickEnabled then
+        c:SetMouseClickEnabled(true)
+        c:SetMouseMotionEnabled(false) -- the world under it still gets mouseover
+    else
+        c:EnableMouse(true)
+    end
+    c.routed = true
+end
+
 -- `opts`: key, name (global frame name), label (for the move hint),
 -- defaultX/Y (offset from the screen centre), config (returns its settings),
 -- template (a secure template makes it a protected button), timer (true:
@@ -211,6 +247,7 @@ local function CreateIcon(opts)
         key = opts.key, frame = f, config = opts.config, protected = protected,
         defaultX = opts.defaultX, defaultY = opts.defaultY,
         unlocked = false, previewUntil = 0,
+        dismissed = false, foughtSince = false, -- see Dismiss
     }
 
     local border = f:CreateTexture(nil, "BACKGROUND")
@@ -268,7 +305,18 @@ local function CreateIcon(opts)
     end)
     f:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" and icon.unlocked then ns.SetExtrasUnlocked(icon.key, false) end
+        if button == "MiddleButton" then Dismiss(icon) end
     end)
+    if not protected then
+        local catcher = CreateFrame("Frame", nil, f)
+        catcher:SetAllPoints()
+        catcher:SetFrameLevel(f:GetFrameLevel() + 1)
+        catcher:SetScript("OnMouseUp", function(_, button)
+            if button == "MiddleButton" then Dismiss(icon) end
+        end)
+        icon.catcher = catcher
+        RouteCatcher(icon)
+    end
     f:HookScript("OnShow", function() LayoutGroup() end)
     f:HookScript("OnHide", function()
         SetGlow(icon, nil)
@@ -281,10 +329,6 @@ local function CreateIcon(opts)
     ORDER[#ORDER + 1] = icon
     ApplyPosition(icon)
     return icon
-end
-
-local function Previewing(icon)
-    return GetTime() < icon.previewUntil
 end
 
 --------------------------------------------------------------------------------
@@ -344,7 +388,10 @@ end
 local function CheckBattleShout()
     local v = ReadBattleShout()
     if v == nil then return end -- keep what we last knew
-    shoutExpires = v or 0
+    v = v or 0
+    -- Renewed (by anyone): a dismissed reminder comes back.
+    if v > shoutExpires + 1 then icons.battleShout.dismissed = false end
+    shoutExpires = v
 end
 
 local function UpdateBattleShout()
@@ -360,7 +407,7 @@ local function UpdateBattleShout()
         return
     end
     local look -- nil: hidden
-    if cfg.enabled and shoutKnown then
+    if cfg.enabled and shoutKnown and not icon.dismissed then
         local left = shoutExpires - GetTime()
         if left <= 0 then
             look = "missing"
@@ -397,6 +444,7 @@ end
 local function OnSpellCast(spellID)
     if not Readable(spellID) or not IS_BATTLE_SHOUT[spellID] then return end
     shoutExpires = GetTime() + shoutDuration
+    icons.battleShout.dismissed = false
     CheckBattleShout() -- out of combat the real buff wins
     UpdateBattleShout()
 end
@@ -510,6 +558,22 @@ local function FindNeed()
     end
 end
 
+-- Each hand's weapon and whether it was covered at the last look, so a stone
+-- (or any temporary enchant) put on brings back a dismissed reminder.
+local seenItem, seenCovered = {}, {}
+
+local function NoteEnchants(icon)
+    for _, slot in ipairs(SLOTS) do
+        local id, covered = GetInventoryItemID("player", slot), HandCovered(slot)
+        if covered ~= nil and Readable(id) then
+            if covered and seenCovered[slot] == false and seenItem[slot] == id then
+                icon.dismissed = false
+            end
+            seenItem[slot], seenCovered[slot] = id, covered
+        end
+    end
+end
+
 local function StoneIcon(itemID)
     return C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID) or STONE_ICON
 end
@@ -537,7 +601,8 @@ local function UpdateWeaponEnhancement()
     end
     local slot, stone
     if ns.WeaponEnhancementConfig().enabled and not fighting and GetTime() >= trustEnchantsAt then
-        slot, stone = FindNeed()
+        NoteEnchants(icon)
+        if not icon.dismissed then slot, stone = FindNeed() end
     end
     if not slot then
         f:Hide()
@@ -560,9 +625,13 @@ local function SetupWeaponEnhancement()
         defaultX = 0, defaultY = -150, config = ns.WeaponEnhancementConfig,
         template = "SecureActionButtonTemplate",
     })
+    icon.update = UpdateWeaponEnhancement
     local f = icon.frame
-    local label = f:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    local label = f:CreateFontString(nil, "OVERLAY")
     label:SetPoint("BOTTOMRIGHT", -2, 2)
+    label:SetTextColor(1, 1, 1)
+    ns.SetFont(label, 12, "OUTLINE") -- sized to the icon by ApplyPosition
+    f.handLabel = label
     icon.handLabel = label
     icon.onUnlock = function(on)
         if on then ShowPlaceholder(icon) end
@@ -573,6 +642,7 @@ local function SetupWeaponEnhancement()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(L.WEAPON_ENHANCEMENT_TOOLTIP:format(name or L.WEAPON_ENHANCEMENT,
             icon.slot == OFFHAND and L.OFF_HAND or L.MAIN_HAND))
+        GameTooltip:AddLine(L.DISMISS_TOOLTIP, 0.7, 0.7, 0.7)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -786,6 +856,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         -- can hide it.
         SetGroupUnlocked(false)
         for _, icon in ipairs(ORDER) do
+            if icon.dismissed then icon.foughtSince = true end
             if icon.protected then
                 icon.previewUntil = 0
                 SetIconUnlocked(icon, false)
@@ -798,6 +869,9 @@ events:SetScript("OnEvent", function(_, event, ...)
         if group.positionPending then ApplyGroupPosition() end
         for _, icon in ipairs(ORDER) do
             if icon.layoutPending then ApplyPosition(icon) end
+            -- A fight that started after the dismissal is over.
+            if icon.foughtSince then icon.dismissed, icon.foughtSince = false, false end
+            RouteCatcher(icon)
         end
         UpdateAll()
     elseif event == "SPELLS_CHANGED" then
@@ -825,6 +899,7 @@ function ns.InitExtras()
     })
     local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(BATTLE_SHOUT_RANKS[#BATTLE_SHOUT_RANKS])
     icons.battleShout.texture:SetTexture(tex or BATTLE_SHOUT_ICON)
+    icons.battleShout.update = UpdateBattleShout
     SetupWeaponEnhancement()
 
     ready = true

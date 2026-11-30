@@ -81,6 +81,8 @@ There's also a tab for each ability, and every setting below is set separately f
 
 The **Extras** tab holds reminders that aren't procs. Both are off by default, ignore "only show alerts in combat", and are saved in your profile. Each has an icon size, **Unlock Icon** (drag, then right-click to lock), **Reset Position** and **Preview**. The icons sit under the game's windows, such as the quest log and bags.
 
+Middle-click a reminder (press the scroll wheel) to dismiss it. It stays hidden until a fight that starts after you dismissed it ends, you reload the UI, or you renew that buff: Battle Shout is cast again (by you or another warrior), or a stone or other temporary enchant goes on a weapon. Left and right clicks on the Battle Shout icon go through to whatever is behind it.
+
 **Icon positions** at the top of the tab works like the one on the General tab, with a group of its own, apart from the proc icons. **Separate** keeps each reminder at its own spot. **Grouped** puts the reminders that are up side by side from one spot, in the grow direction and spacing you pick; **Unlock Icons** (or any reminder's **Unlock Icon**) moves the whole group. The group can't be moved in combat, because it holds the Weapon Enhancement button.
 
 - **Battle Shout:** shows the Battle Shout icon greyed out while the buff is missing. With 30 seconds or less left it shows in full colour and glows, in the glow style you pick. Otherwise it shows in full colour, or is hidden if you tick **Hide while Battle Shout is active**. Any rank counts, cast by you or another warrior. It only shows once you know Battle Shout. While the buff is up, the icon counts down the time left.

@@ -282,7 +282,8 @@ L.MOVE_ICON_HINT = "%s icon: drag to move, right-click to lock" -- %s: ability n
 L.EXTRAS = "Extras"
 L.BATTLE_SHOUT = "Battle Shout"
 L.WEAPON_ENHANCEMENT = "Weapon Enhancement"
-L.EXTRAS_DESCRIPTION = "Reminders that aren't procs."
+L.EXTRAS_DESCRIPTION = "Reminders that aren't procs.\n" ..
+    "Middle-click a reminder to dismiss it until your next fight ends, a reload, or you renew that buff."
 L.EXTRAS_GROUP_HINT = "Grouped: the reminder icons that are up sit next to each other, apart from the proc icons' group.\n" ..
     "Unlock, then drag the highlighted box to move them all. Right-click it to lock.\n" ..
     "Each reminder's Unlock Icon and Reset Position buttons then move the group too. Sizes are still set per reminder."
@@ -299,6 +300,7 @@ L.OFF_HAND = "off hand"
 L.MAIN_HAND_SHORT = "MH" -- on the Weapon Enhancement icon
 L.OFF_HAND_SHORT = "OH"
 L.WEAPON_ENHANCEMENT_TOOLTIP = "Click to use %s on your %s" -- %s: stone name, %s: main hand or off hand
+L.DISMISS_TOOLTIP = "Middle-click to dismiss"
 
 --------------------------------------------------------------------------------
 -- Chat messages

@@ -69,7 +69,7 @@ There's also a tab for each ability, and every setting below is set separately f
   - It follows target changes, and nameplates appearing or disappearing.
   - Overpower's icon goes on the mob that dodged, even if that isn't your target (for example Rend on another mob), and stays there if you change target, because Overpower only works on that mob. If that mob has no nameplate, the icon shows at its normal position (or hides, with the fallback off).
   - Enemy nameplates need to be turned on in the game.
-  - If your target has no nameplate (nameplates off, out of range, off-screen), the icon shows at its normal position instead. Untick that fallback to hide it in that case.
+  - If your target has no nameplate (nameplates off, out of range, off-screen) or is friendly, the icon shows at its normal position instead. Untick that fallback to hide it in that case.
   - Tick **Also show the icon at its normal position (or in the icon group)** to have it in both places at once: one on the nameplate, and one at its usual spot or in the group. With no nameplate, just the usual one shows.
   - For Revenge it's your *target's* nameplate, which may not be the enemy you blocked; the game doesn't tell addons who attacked you.
 - **Action bars** (off by default): glows the ability's buttons on your action bars while its opening is up, in any stance, with a glow style of your choice. It stops when you use the ability, or while it's on cooldown.

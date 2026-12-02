@@ -432,9 +432,18 @@ end
 -- goes on the nameplate whenever there is one.
 local OPPOSITE = { TOP = "BOTTOM", BOTTOM = "TOP", LEFT = "RIGHT", RIGHT = "LEFT" }
 
+-- Whether the target is someone the player can't attack (a friendly player or
+-- NPC). Unknown (the game won't say) counts as attackable.
+local function TargetIsFriendly()
+    if not UnitCanAttack then return false end
+    local ok, can = pcall(UnitCanAttack, "player", "target")
+    return ok and ns.Readable(can) and not can
+end
+
 -- The nameplate the icon belongs on: the target's, except that Overpower's
 -- stays with the mob that dodged when the player changes target, since
--- Overpower only works on that mob.
+-- Overpower only works on that mob. A friendly target's nameplate is never
+-- used: the icon goes to its normal position (or hides, with no fallback).
 local function AbilityNameplate(abilityKey)
     local plate
     if abilityKey == "overpower" and ns.OverpowerNameplate then
@@ -442,6 +451,7 @@ local function AbilityNameplate(abilityKey)
         if plate == false then return nil end -- that mob has no nameplate now
     end
     if not plate then
+        if TargetIsFriendly() then return nil end
         if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
         local ok, found = pcall(C_NamePlate.GetNamePlateForUnit, "target")
         if not ok or type(found) ~= "table" then return nil end

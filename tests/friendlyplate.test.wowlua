@@ -1,0 +1,91 @@
+-- "Anchor icon to target's nameplate" never uses a friendly target's
+-- nameplate: the icon goes to its normal position, or hides with no fallback.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+
+local hostile, friend
+
+local function icon() return _G["OverpowerAlertRevengeIconFrame"] end
+local function plate() return C_NamePlate.GetNamePlateForUnit("target") end
+local function anchoredTo()
+    local _, relativeTo = icon():GetPoint(1)
+    return relativeTo
+end
+
+@beforeEach
+local function setup()
+    hostile = mock.unitOf("target")
+    friend = mock.spawnUnit({ name = "Stormwind Guard", level = 60, reaction = "friendly", distance = 4 })
+    hostile:showNameplate()
+    friend:showNameplate()
+    ns.Config("revenge").iconOnNameplate = true
+end
+
+@afterEach
+local function reset()
+    local cfg = ns.Config("revenge")
+    cfg.iconOnNameplate, cfg.nameplateBoth, cfg.nameplateFallback = false, false, true
+    mock.waitSeconds(2) -- let the icon fade
+    mock.player:target(hostile)
+    friend:despawn()
+end
+
+@test("a hostile target's nameplate is used")
+local function hostileTarget()
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    expect(anchoredTo() == plate()).toBe(true)
+end
+
+@test("a friendly target's nameplate isn't: the icon falls back to its own spot")
+local function friendlyFallback()
+    mock.player:target(friend)
+    ns.Config("revenge").nameplateFallback = true
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    expect(plate() ~= nil).toBe(true)
+    expect(anchoredTo() == UIParent).toBe(true)
+    expect(icon()).toBeVisible()
+end
+
+@test("a friendly target with no fallback: the icon hides")
+local function friendlyNoFallback()
+    mock.player:target(friend)
+    ns.Config("revenge").nameplateFallback = false
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    -- The frame keeps running its timing; what's drawn (its body, under the
+    -- rage layer) is hidden.
+    expect(anchoredTo() == plate()).toBe(false)
+    local rageLayer = ({ icon():GetChildren() })[1]
+    local body = ({ rageLayer:GetChildren() })[1]
+    expect(body).never.toBeVisible()
+end
+
+@test("both places: no copy on a friendly target's nameplate")
+local function friendlyBoth()
+    mock.player:target(friend)
+    ns.Config("revenge").nameplateBoth = true
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    expect(anchoredTo() == UIParent).toBe(true)
+    for _, child in ipairs({ icon():GetChildren() }) do
+        local _, relativeTo = child:GetPoint(1)
+        expect(relativeTo == plate() and child:IsShown()).toBe(false)
+    end
+end
+
+@test("targeting a friendly while the icon is up moves it off the nameplate")
+local function switchToFriendly()
+    ns.Config("revenge").nameplateFallback = true
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    expect(anchoredTo() == plate()).toBe(true)
+    mock.player:target(friend)
+    mock.waitFrames(2)
+    expect(anchoredTo() == UIParent).toBe(true)
+end

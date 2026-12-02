@@ -76,6 +76,9 @@ There's also a tab for each ability, and every setting below is set separately f
   - Works with Blizzard's bars, EllesmereUI Action Bars, and bar addons built on LibActionButton, such as Bartender4 and ElvUI. Buttons that cast the spell through a macro glow too.
   - Only buttons on bars you can see glow. Your main bar changes with your stance, so put the ability on a bar that shows in every stance to see it everywhere.
 - **Countdown** (off by default): the seconds left in the opening, to one decimal place (5.0 down to 0.0). It's shown on the icon, or beside the text if the icon is off. A new block, dodge or parry that extends Revenge's opening resets it.
+  - **Countdown position:** where the number sits on the icon: the center (the default), an edge or a corner, or above or below the icon. Numbers above or below can overlap the next icon in a vertical group, or the nameplate; move the icon with its nameplate offset if so.
+  - **Automatic size** (on by default) sizes the number to the icon. Untick it to set a size of your own with the slider (8 to 100).
+  - Both apply to the icon, including its copy on the nameplate. Beside the text, the number follows the text's size.
 - **How long they stay up:** the text and icon stay up while the ability's opening lasts, in any stance: 5 seconds after your target's dodge for Overpower, or after your last block, dodge or parry for Revenge. They fade as soon as you use the ability.
 - **Moving the text or icon:** click **Unlock Text** or **Unlock Icon**, drag the highlighted box where you want it, then right-click it to lock. For an icon on the nameplate, this sets its fallback position. **Reset Position** puts it back in the default spot, and **Preview** shows it as it will appear.
 
@@ -87,7 +90,7 @@ Middle-click a reminder (press the scroll wheel) to dismiss it. It stays hidden 
 
 Tick **Hide reminders in rested areas** to hide every reminder while you're resting, such as in an inn or a city. They come back when you leave. Previews and unlocked icons still show.
 
-- **Battle Shout:** shows the Battle Shout icon greyed out while the buff is missing. With 30 seconds or less left it shows in full colour and glows, in the glow style you pick. Otherwise it shows in full colour, or is hidden if you tick **Hide while Battle Shout is active**. Any rank counts, cast by you or another warrior. It only shows once you know Battle Shout. While the buff is up, the icon counts down the time left.
+- **Battle Shout:** shows the Battle Shout icon greyed out while the buff is missing. With 30 seconds or less left it shows in full colour and glows, in the glow style you pick. Otherwise it shows in full colour, or is hidden if you tick **Hide while Battle Shout is active**. Any rank counts, cast by you or another warrior. It only shows once you know Battle Shout. While the buff is up, the icon counts down the time left, with its own **Countdown position** and size (as for the abilities' countdown above).
 - **Weapon Enhancement:** out of combat, when a main-hand or off-hand weapon has no temporary enchant and you carry a stone that fits it, shows that stone. Click it to put the stone on that weapon, main hand first.
   - Sharpening stones fit axes, swords, daggers and polearms, weightstones fit maces, staves and fist weapons, and Elemental and Consecrated Sharpening Stones fit any of them. It uses the strongest one that fits (Dense, Solid, Heavy, Coarse, Rough), then Elemental, then Consecrated.
   - Any temporary enchant counts as covered, so an oil won't be nagged about.

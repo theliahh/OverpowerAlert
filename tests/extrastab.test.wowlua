@@ -170,3 +170,32 @@ local function underWindows()
     ns.SetExtrasUnlocked("battleShout", false)
     expect(shout:GetFrameStrata()).toBe("LOW")
 end
+
+@test("Battle Shout has the countdown's position and size; the slider shows with Automatic size off")
+local function countdownSettings()
+    ns.BattleShoutConfig().enabled = true
+    ns.WeaponEnhancementConfig().enabled = true
+    Open()
+    expect(#FindAll(L.COUNTDOWN_POSITION)).toBe(1) -- Weapon Enhancement has no countdown
+    local label, auto = Find(L.COUNTDOWN_POSITION), Find(L.COUNTDOWN_AUTO_SIZE)
+    expect(label).toBeVisible()
+    local slider
+    for _, child in ipairs({ auto:GetParent():GetChildren() }) do
+        -- The icon size has a slider of its own, further down.
+        if child.input and math.abs(select(2, child:GetCenter()) - select(2, auto:GetCenter())) < 4 then
+            slider = child
+        end
+    end
+    expect(auto:GetChecked()).toBe(true)
+    expect(slider).never.toBeVisible()
+    expect(FindAll(L.ICON_SIZE)[1]:GetTop() < auto:GetBottom()).toBe(true)
+    mock.click(auto)
+    expect(ns.BattleShoutConfig().countdownAutoSize).toBe(false)
+    expect(slider).toBeVisible()
+    slider.Slider:SetValue(31)
+    expect(ns.BattleShoutConfig().countdownSize).toBe(31)
+    expect(ns.BattleShoutConfig().iconSize).toBe(48)
+    ns.BattleShoutConfig().enabled = false
+    Open()
+    expect(label).never.toBeVisible()
+end

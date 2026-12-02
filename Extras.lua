@@ -161,10 +161,6 @@ local function ApplyPosition(icon)
     icon.layoutPending = false
     local cfg = icon.config()
     f:SetSize(cfg.iconSize, cfg.iconSize)
-    if icon.timer then
-        -- Sized like the ability icons' countdown.
-        ns.SetFont(icon.timer, math.max(12, math.floor(cfg.iconSize * 0.4)), "THICKOUTLINE")
-    end
     if icon.handLabel then
         ns.SetFont(icon.handLabel, math.max(10, math.floor(cfg.iconSize * 0.25)), "OUTLINE")
     end
@@ -287,9 +283,8 @@ local function CreateIcon(opts)
         layer:SetAllPoints()
         layer:SetFrameLevel(f:GetFrameLevel() + 20)
         local timer = layer:CreateFontString(nil, "OVERLAY")
-        timer:SetPoint("CENTER")
         timer:SetTextColor(1, 1, 1)
-        ns.SetFont(timer, 20, "THICKOUTLINE")
+        ns.SetFont(timer, 20, "THICKOUTLINE") -- sized and placed by ns.ApplyExtras
         timer:Hide()
         f.timer = timer
         icon.timer = timer
@@ -674,6 +669,7 @@ function ns.ApplyExtras()
         -- A grouped icon can change size while the group is unlocked; one
         -- unlocked on its own is being dragged.
         if not icon.unlocked or group.unlocked then ApplyPosition(icon) end
+        if icon.timer then ns.StyleCountdown(icon.timer, icon.config(), icon.hint) end
     end
     LayoutGroup()
     UpdateAll()

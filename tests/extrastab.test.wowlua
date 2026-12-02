@@ -114,6 +114,24 @@ local function hideActive()
     expect(_G["OverpowerAlertBattleShoutFrame"]).never.toBeShown()
 end
 
+@test("ticking Hide in rested areas saves it and hides the reminders while resting")
+local function hideRested()
+    mock.fake("IsResting", function() return true end)
+    mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
+    mock.fireEvent("SPELLS_CHANGED")
+    ns.BattleShoutConfig().enabled = true
+    Open()
+    ns.ApplyExtras()
+    expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
+    local box = Find(L.HIDE_IN_RESTED)
+    mock.click(box)
+    expect(ns.ExtrasConfig().hideRested).toBe(true)
+    expect(_G["OverpowerAlertBattleShoutFrame"]).never.toBeShown()
+    mock.click(box)
+    expect(ns.ExtrasConfig().hideRested).toBe(false)
+    expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
+end
+
 @test("switching profile reloads the tab from the new profile")
 local function profileSwitch()
     ns.NewProfile("On")

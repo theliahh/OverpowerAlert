@@ -397,6 +397,7 @@ local EXTRAS_DEFAULTS = {
     iconLayout = "separate", -- or "group": side by side, growing from one spot
     groupGrow = "RIGHT",
     groupSpacing = 6,
+    hideRested = false, -- every reminder hides in a rested area (inn, city)
 }
 
 -- The Extras tab's reminders and their defaults (positions aside). Both start
@@ -447,6 +448,7 @@ local function NormalizeExtras(extras)
     if extras.iconLayout ~= "group" then extras.iconLayout = "separate" end
     if not ns.GROUP_GROW[extras.groupGrow] then extras.groupGrow = EXTRAS_DEFAULTS.groupGrow end
     extras.groupSpacing = Clamp(extras.groupSpacing, -500, 500, EXTRAS_DEFAULTS.groupSpacing)
+    extras.hideRested = extras.hideRested == true
     return extras
 end
 

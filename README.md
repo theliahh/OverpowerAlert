@@ -85,6 +85,8 @@ Middle-click a reminder (press the scroll wheel) to dismiss it. It stays hidden 
 
 **Icon positions** at the top of the tab works like the one on the General tab, with a group of its own, apart from the proc icons. **Separate** keeps each reminder at its own spot. **Grouped** puts the reminders that are up side by side from one spot, in the grow direction and spacing you pick; **Unlock Icons** (or any reminder's **Unlock Icon**) moves the whole group. The group can't be moved in combat, because it holds the Weapon Enhancement button.
 
+Tick **Hide reminders in rested areas** to hide every reminder while you're resting, such as in an inn or a city. They come back when you leave. Previews and unlocked icons still show.
+
 - **Battle Shout:** shows the Battle Shout icon greyed out while the buff is missing. With 30 seconds or less left it shows in full colour and glows, in the glow style you pick. Otherwise it shows in full colour, or is hidden if you tick **Hide while Battle Shout is active**. Any rank counts, cast by you or another warrior. It only shows once you know Battle Shout. While the buff is up, the icon counts down the time left.
 - **Weapon Enhancement:** out of combat, when a main-hand or off-hand weapon has no temporary enchant and you carry a stone that fits it, shows that stone. Click it to put the stone on that weapon, main hand first.
   - Sharpening stones fit axes, swords, daggers and polearms, weightstones fit maces, staves and fist weapons, and Elemental and Consecrated Sharpening Stones fit any of them. It uses the strongest one that fits (Dense, Solid, Heavy, Coarse, Rough), then Elemental, then Consecrated.

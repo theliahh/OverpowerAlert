@@ -782,7 +782,6 @@ local function BuildExtrasPage(content)
     local groupHint = Label(content, L.EXTRAS_GROUP_HINT, "GameFontDisableSmall")
     groupHint:SetJustifyH("LEFT")
     groupHint:SetPoint("TOPLEFT", groupUnlock, "BOTTOMLEFT", 0, -10)
-    local divider = Divider(content, groupHint, 16)
 
     -- A checkbox for setting `key` of the table `cfg()` returns.
     local function Checkbox(parent, label, cfg, key)
@@ -799,6 +798,12 @@ local function BuildExtrasPage(content)
         end)
         return cb
     end
+
+    -- Applies to every reminder.
+    local hideRested = Checkbox(content, L.HIDE_IN_RESTED, ns.ExtrasConfig, "hideRested")
+    hideRested:SetPoint("TOPLEFT", groupHint, "BOTTOMLEFT", -4, -10)
+    local divider = Divider(content, hideRested, 12)
+    divider:SetPoint("TOPLEFT", hideRested, "BOTTOMLEFT", 4, -12)
 
     -- One reminder: heading, description, on/off, then (in a group that hides
     -- while it's off) `s.build`'s extra controls, the icon size, and the

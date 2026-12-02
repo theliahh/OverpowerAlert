@@ -287,7 +287,8 @@ L.EXTRAS_DESCRIPTION = "Reminders that aren't procs.\n" ..
 L.EXTRAS_GROUP_HINT = "Grouped: the reminder icons that are up sit next to each other, apart from the proc icons' group.\n" ..
     "Unlock, then drag the highlighted box to move them all. Right-click it to lock.\n" ..
     "Each reminder's Unlock Icon and Reset Position buttons then move the group too. Sizes are still set per reminder."
-L.MOVE_EXTRAS_GROUP_HINT = "Reminders: drag to move, right-click to lock"
+L.HIDE_IN_RESTED = "Hide reminders in rested areas (inns and cities)"
+L.MOVE_EXTRAS_GROUP_HINT ="Reminders: drag to move, right-click to lock"
 L.BATTLE_SHOUT_DESCRIPTION = "Shows the Battle Shout icon greyed out while the buff is missing, and glowing when 30 seconds or " ..
     "less are left. In combat, where the game hides your buffs, it follows your own shouts."
 L.ENABLE_BATTLE_SHOUT = "Enable the Battle Shout reminder"

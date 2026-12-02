@@ -9,6 +9,8 @@ local L = ns.L -- all text lives in Strings.lua
 --
 -- A middle-click dismisses a reminder: it stays hidden until a fight that
 -- starts after the dismissal ends, the UI reloads, or its own buff is renewed.
+-- With "hide in rested areas" on (ns.ExtrasConfig().hideRested), every
+-- reminder also hides while the player is resting.
 
 local TICK = 0.5         -- seconds between re-checks of time-based changes
 local PREVIEW_TIME = 3   -- seconds a preview stays up
@@ -32,6 +34,12 @@ local Readable, IsKnown = ns.Readable, ns.IsKnown
 -- PLAYER_REGEN_DISABLED is being handled.
 local function InCombat()
     return fighting or InCombatLockdown()
+end
+
+-- "Hide in rested areas" is on and the player is in one (an inn, a city).
+-- Previews and unlocked icons still show.
+local function HiddenByRest()
+    return ns.ExtrasConfig().hideRested and IsResting and IsResting() and true or false
 end
 
 --------------------------------------------------------------------------------
@@ -407,7 +415,7 @@ local function UpdateBattleShout()
         return
     end
     local look -- nil: hidden
-    if cfg.enabled and shoutKnown and not icon.dismissed then
+    if cfg.enabled and shoutKnown and not icon.dismissed and not HiddenByRest() then
         local left = shoutExpires - GetTime()
         if left <= 0 then
             look = "missing"
@@ -602,7 +610,7 @@ local function UpdateWeaponEnhancement()
     local slot, stone
     if ns.WeaponEnhancementConfig().enabled and not fighting and GetTime() >= trustEnchantsAt then
         NoteEnchants(icon)
-        if not icon.dismissed then slot, stone = FindNeed() end
+        if not icon.dismissed and not HiddenByRest() then slot, stone = FindNeed() end
     end
     if not slot then
         f:Hide()
@@ -881,6 +889,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         local isLogin, isReload = ...
         if isLogin or isReload then trustEnchantsAt = GetTime() + SETTLE end
         UpdateAll()
+    elseif event == "PLAYER_UPDATE_RESTING" then
+        UpdateAll()
     elseif event == "UNIT_INVENTORY_CHANGED" then
         if ... == "player" then UpdateWeaponEnhancement() end
     else -- equipment or bags changed
@@ -914,6 +924,7 @@ function ns.InitExtras()
     events:RegisterEvent("PLAYER_ENTERING_WORLD")
     events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     events:RegisterEvent("BAG_UPDATE_DELAYED")
+    events:RegisterEvent("PLAYER_UPDATE_RESTING")
     pcall(events.RegisterUnitEvent, events, "UNIT_INVENTORY_CHANGED", "player")
     pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")
     pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SUCCEEDED", "player")

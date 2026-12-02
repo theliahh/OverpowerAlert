@@ -161,6 +161,52 @@ local function Label(parent, text, template)
     return fs
 end
 
+-- A countdown's position on its icon and its size, for the settings `cfg()`
+-- returns. `apply` puts a change on screen; `preview` shows the icon. Returns
+-- the first control (a label, for the caller to place), the last (a checkbox),
+-- and a function that loads the saved values.
+local function CreateCountdownControls(parent, cfg, apply, preview)
+    local label = Label(parent, L.COUNTDOWN_POSITION)
+    local spotDD = CreateRadioDropdown(parent, 160,
+        function() return ns.COUNTDOWN_SPOTS end,
+        function() return cfg().countdownSpot end,
+        function(value)
+            cfg().countdownSpot = value
+            apply()
+            preview()
+        end)
+    spotDD:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -6)
+
+    local auto = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    auto:SetPoint("TOPLEFT", spotDD, "BOTTOMLEFT", -4, -8)
+    auto.label = auto.Text or auto:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    auto.label:SetPoint("LEFT", auto, "RIGHT", 4, 1)
+    auto.label:SetText(L.COUNTDOWN_AUTO_SIZE)
+
+    -- On the checkbox's row, so nothing below moves when it shows.
+    local slider, loadSize = CreateNumberSlider(parent, 200, ns.COUNTDOWN_SIZE_MIN, ns.COUNTDOWN_SIZE_MAX,
+        function() return cfg().countdownSize end,
+        function(value)
+            cfg().countdownSize = value
+            apply()
+        end)
+    slider:SetPoint("LEFT", auto.label, "RIGHT", 16, 0)
+
+    auto:SetScript("OnClick", function(self)
+        cfg().countdownAutoSize = self:GetChecked() and true or false
+        slider:SetShown(not cfg().countdownAutoSize)
+        apply()
+    end)
+
+    local function Load()
+        auto:SetChecked(cfg().countdownAutoSize)
+        slider:SetShown(not cfg().countdownAutoSize)
+        loadSize()
+        spotDD:GenerateMenu()
+    end
+    return label, auto, Load
+end
+
 -- A faint line across the page, `gap` below `anchor`, between sections.
 -- Returns it, for the next section to hang from.
 local function Divider(parent, anchor, gap)
@@ -637,14 +683,24 @@ local function BuildAbilityPage(content, ability)
     local slashHint = Label(content, L.SLASH_HINT, "GameFontDisableSmall")
     slashHint:SetJustifyH("LEFT")
     local afterBars = slashHint
+    local countdown, countdownGroup, countdownLast
     if not ability.untimed then
         local countdownHeader = Label(content, L.COUNTDOWN, "GameFontNormalLarge")
         afterBars = countdownHeader
 
-        local countdown = CreateCheckbox(content, L.SHOW_COUNTDOWN, abilityKey, "showCountdown", countdownHeader, -6)
+        countdown = CreateCheckbox(content, L.SHOW_COUNTDOWN, abilityKey, "showCountdown", countdownHeader, -6)
         countdown:SetPoint("TOPLEFT", countdownHeader, "BOTTOMLEFT", -4, -6)
 
-        slashHint:SetPoint("TOPLEFT", countdown, "BOTTOMLEFT", 4, -20)
+        -- For the number on the icon; the one beside the text follows the text.
+        countdownGroup = Group()
+        local spotLabel, load
+        spotLabel, countdownLast, load = CreateCountdownControls(countdownGroup, cfg,
+            function() ns.ApplyIconStyle(abilityKey) end,
+            function()
+                if not ns.IsUnlocked(abilityKey, "icon") then ns.ShowIcon(abilityKey) end
+            end)
+        spotLabel:SetPoint("TOPLEFT", countdown, "BOTTOMLEFT", 4, -8)
+        sizeLoaders[#sizeLoaders + 1] = load
     end
 
     ---------------------------------------------------------------------------
@@ -682,11 +738,17 @@ local function BuildAbilityPage(content, ability)
         barGroup:SetShown(barOn)
         if barOn then Below(afterBars, barHint, 0, -24) else Below(afterBars, barGlow, 4, -16) end
 
+        if countdown then
+            local spotOn = iconOn and c.showCountdown and true or false
+            countdownGroup:SetShown(spotOn)
+            Below(slashHint, spotOn and countdownLast or countdown, 4, -20)
+        end
+
         -- The page ends just below its last line, so the scroll bar fits.
         local top, bottom = content:GetTop(), slashHint:GetBottom()
         if top and bottom then content:SetHeight(top - bottom + 16) end
     end
-    for _, check in ipairs({ text.show, icon.show, rageCheck, onPlate, barGlow }) do
+    for _, check in ipairs({ text.show, icon.show, rageCheck, onPlate, barGlow, countdown }) do
         check:HookScript("OnClick", Relayout)
     end
 
@@ -873,7 +935,16 @@ local function BuildExtrasPage(content)
                 end)
             glow:SetPoint("TOPLEFT", glowLabel, "BOTTOMLEFT", 0, -6)
             menus[#menus + 1] = glow
-            return glow
+
+            local spotLabel, auto, load = CreateCountdownControls(group, ns.BattleShoutConfig, ns.ApplyExtras,
+                function() ns.PreviewExtras("battleShout") end)
+            spotLabel:SetPoint("TOPLEFT", glow, "BOTTOMLEFT", 0, -12)
+            loaders[#loaders + 1] = load
+            -- Something lined up with the labels, under the checkbox.
+            local below = CreateFrame("Frame", nil, group)
+            below:SetSize(1, 1)
+            below:SetPoint("TOPLEFT", auto, "BOTTOMLEFT", 4, 0)
+            return below
         end,
     })
     battleShout.header:SetPoint("TOPLEFT", divider, "BOTTOMLEFT", 0, -14)

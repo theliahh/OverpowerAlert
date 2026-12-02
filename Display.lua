@@ -22,6 +22,41 @@ ns.GLOW_STYLES = {
     { value = "autocast", label = L.GLOW_AUTOCAST },
 }
 
+-- Where the countdown number can be on an icon: its own point, the icon's
+-- point it goes on, and the offset between them. Above and below are outside.
+ns.COUNTDOWN_SPOTS = {
+    { value = "CENTER",      label = L.SPOT_CENTER,      anchor = { "CENTER", "CENTER", 0, 0 } },
+    { value = "TOP",         label = L.SPOT_TOP,         anchor = { "TOP", "TOP", 0, -2 } },
+    { value = "BOTTOM",      label = L.SPOT_BOTTOM,      anchor = { "BOTTOM", "BOTTOM", 0, 2 } },
+    { value = "LEFT",        label = L.SPOT_LEFT,        anchor = { "LEFT", "LEFT", 2, 0 } },
+    { value = "RIGHT",       label = L.SPOT_RIGHT,       anchor = { "RIGHT", "RIGHT", -2, 0 } },
+    { value = "TOPLEFT",     label = L.SPOT_TOPLEFT,     anchor = { "TOPLEFT", "TOPLEFT", 2, -2 } },
+    { value = "TOPRIGHT",    label = L.SPOT_TOPRIGHT,    anchor = { "TOPRIGHT", "TOPRIGHT", -2, -2 } },
+    { value = "BOTTOMLEFT",  label = L.SPOT_BOTTOMLEFT,  anchor = { "BOTTOMLEFT", "BOTTOMLEFT", 2, 2 } },
+    { value = "BOTTOMRIGHT", label = L.SPOT_BOTTOMRIGHT, anchor = { "BOTTOMRIGHT", "BOTTOMRIGHT", -2, 2 } },
+    { value = "ABOVE",       label = L.SPOT_ABOVE,       anchor = { "BOTTOM", "TOP", 0, 2 } },
+    { value = "BELOW",       label = L.SPOT_BELOW,       anchor = { "TOP", "BOTTOM", 0, -2 } },
+}
+
+local COUNTDOWN_ANCHORS = {} -- [spot value] = anchor
+for _, spot in ipairs(ns.COUNTDOWN_SPOTS) do COUNTDOWN_ANCHORS[spot.value] = spot.anchor end
+
+-- Places and sizes a countdown on its icon, whose size its parent has. `hint`,
+-- if given, is the icon's "drag to move" line under it: it makes room for a
+-- number below the icon. Used by the Battle Shout reminder too.
+function ns.StyleCountdown(countdown, cfg, hint)
+    local size = cfg.countdownAutoSize and math.max(12, math.floor(cfg.iconSize * 0.4)) or cfg.countdownSize
+    ns.SetFont(countdown, size, "THICKOUTLINE")
+    local point, iconPoint, x, y = unpack(COUNTDOWN_ANCHORS[cfg.countdownSpot])
+    countdown:ClearAllPoints()
+    countdown:SetPoint(point, countdown:GetParent(), iconPoint, x, y)
+    if hint then
+        local below = cfg.countdownSpot == "BELOW"
+        hint:ClearAllPoints()
+        hint:SetPoint("TOP", below and countdown or hint:GetParent(), "BOTTOM", 0, below and -4 or -8)
+    end
+end
+
 local elements = {} -- [abilityKey][kind] = element
 
 local function Element(abilityKey, kind)
@@ -613,8 +648,8 @@ function ns.ApplyIconStyle(abilityKey)
     local size = cfg.iconSize or 64
     el.frame:SetSize(size, size)
     el.plateCopy:SetSize(size, size)
-    ns.SetFont(el.countdown, math.max(12, math.floor(size * 0.4)), "THICKOUTLINE")
-    ns.SetFont(el.plateCopy.countdown, math.max(12, math.floor(size * 0.4)), "THICKOUTLINE")
+    ns.StyleCountdown(el.countdown, cfg, el.hint)
+    ns.StyleCountdown(el.plateCopy.countdown, cfg)
     -- Glows are sized when they start, so restart any that's showing.
     SetGlow(el, el.frame:IsShown() and not el.coolingDown)
     ns.LayoutGroup() -- a different size moves its neighbours
@@ -666,9 +701,8 @@ local function BuildIconParts(body)
     countdownLayer:SetAllPoints()
     countdownLayer:SetFrameLevel(body:GetFrameLevel() + 20)
     local countdown = countdownLayer:CreateFontString(nil, "OVERLAY")
-    countdown:SetPoint("CENTER")
     countdown:SetTextColor(1, 1, 1)
-    ns.SetFont(countdown, 26, "THICKOUTLINE")
+    ns.SetFont(countdown, 26, "THICKOUTLINE") -- sized and placed by ApplyIconStyle
     countdown:Hide()
     return texture, swipe, countdown
 end

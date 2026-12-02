@@ -263,6 +263,19 @@ L.BAR_HINT = "Works with Blizzard's bars, EllesmereUI, and LibActionButton bars 
 
 L.COUNTDOWN = "Countdown"
 L.SHOW_COUNTDOWN = "Show the seconds left in the opening (on the icon, or beside the text if the icon is off)"
+L.COUNTDOWN_POSITION = "Countdown position"
+L.COUNTDOWN_AUTO_SIZE = "Automatic size (follows the icon)"
+L.SPOT_CENTER = "Center"
+L.SPOT_TOP = "Top"
+L.SPOT_BOTTOM = "Bottom"
+L.SPOT_LEFT = "Left"
+L.SPOT_RIGHT = "Right"
+L.SPOT_TOPLEFT = "Top left"
+L.SPOT_TOPRIGHT = "Top right"
+L.SPOT_BOTTOMLEFT = "Bottom left"
+L.SPOT_BOTTOMRIGHT = "Bottom right"
+L.SPOT_ABOVE = "Above the icon"
+L.SPOT_BELOW = "Below the icon"
 L.SLASH_HINT = "Slash commands: /opa (options), /opa test [overpower|revenge|victoryrush|execute], /opa toggle [ability],\n" ..
     "/opa unlock [ability], /opa lock [ability]. Without an ability, toggle/unlock/lock\n" ..
     "apply to all and test plays Overpower."

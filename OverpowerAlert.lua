@@ -117,6 +117,9 @@ local function Defaults(ability)
         nameplateFallback = true,  -- no nameplate: show at iconPos instead of hiding
         nameplateBoth = false,     -- on the nameplate and at its normal position (or in the group) at once
         showCountdown = false,
+        countdownSpot = "CENTER",  -- where the number is on the icon: one of ns.COUNTDOWN_SPOTS
+        countdownAutoSize = true,  -- sized to the icon; off: countdownSize
+        countdownSize = 25,
         barGlow = false,           -- glow the ability's action bar buttons
         barGlowStyle = "proc",
         showOnCooldown = false,    -- alert even while the ability is on cooldown
@@ -130,6 +133,9 @@ end
 
 -- The icon size slider's range, in pixels.
 ns.ICON_SIZE_MIN, ns.ICON_SIZE_MAX = 10, 200
+
+-- The countdown size slider's range.
+ns.COUNTDOWN_SIZE_MIN, ns.COUNTDOWN_SIZE_MAX = 8, 100
 
 ns.CUSTOM_TEXT_MAX = 40 -- letters
 
@@ -407,6 +413,9 @@ local BATTLE_SHOUT_DEFAULTS = {
     iconSize = 48,
     glow = "proc",       -- one of ns.GLOW_STYLES
     hideActive = false,  -- hidden while the buff has more than 30 seconds left
+    countdownSpot = "CENTER", -- as for the abilities
+    countdownAutoSize = true,
+    countdownSize = 19,
 }
 local WEAPON_ENHANCEMENT_DEFAULTS = {
     enabled = false,
@@ -452,6 +461,23 @@ local function NormalizeExtras(extras)
     return extras
 end
 
+-- Whether `value` is one of `list`'s ({ value, label } entries).
+local function IsOption(list, value)
+    for _, option in ipairs(list) do
+        if option.value == value then return true end
+    end
+    return false
+end
+
+-- The countdown's spot and size, on an ability's icon or Battle Shout's.
+-- Settings load after every file, so Display.lua's ns.COUNTDOWN_SPOTS is there.
+local function NormalizeCountdown(cfg, defaults)
+    if not IsOption(ns.COUNTDOWN_SPOTS, cfg.countdownSpot) then cfg.countdownSpot = defaults.countdownSpot end
+    if type(cfg.countdownAutoSize) ~= "boolean" then cfg.countdownAutoSize = defaults.countdownAutoSize end
+    cfg.countdownSize = math.floor(Clamp(cfg.countdownSize, ns.COUNTDOWN_SIZE_MIN, ns.COUNTDOWN_SIZE_MAX,
+        defaults.countdownSize) + 0.5)
+end
+
 -- Shared by both Extras reminders: on/off and a whole-pixel icon size.
 local function NormalizeReminder(cfg, defaults)
     if type(cfg) ~= "table" then cfg = {} end
@@ -463,12 +489,8 @@ end
 local function NormalizeBattleShout(cfg)
     cfg = NormalizeReminder(cfg, BATTLE_SHOUT_DEFAULTS)
     cfg.hideActive = cfg.hideActive == true
-    -- Settings load after every file, so Display.lua's ns.GLOW_STYLES is there.
-    local known = false
-    for _, style in ipairs(ns.GLOW_STYLES) do
-        if style.value == cfg.glow then known = true end
-    end
-    if not known then cfg.glow = BATTLE_SHOUT_DEFAULTS.glow end
+    if not IsOption(ns.GLOW_STYLES, cfg.glow) then cfg.glow = BATTLE_SHOUT_DEFAULTS.glow end
+    NormalizeCountdown(cfg, BATTLE_SHOUT_DEFAULTS)
     return cfg
 end
 
@@ -509,6 +531,7 @@ local function NormalizeAbility(ability, cfg)
     -- A whole number of pixels within the slider's range.
     cfg.iconSize = math.floor(Clamp(cfg.iconSize, ns.ICON_SIZE_MIN, ns.ICON_SIZE_MAX, defaults.iconSize) + 0.5)
     cfg.textSize = Clamp(cfg.textSize, 8, 128, defaults.textSize)
+    NormalizeCountdown(cfg, defaults)
     cfg.nameplateX = Clamp(cfg.nameplateX, -500, 500, defaults.nameplateX)
     cfg.nameplateY = Clamp(cfg.nameplateY, -500, 500, defaults.nameplateY)
     if type(cfg.customText) ~= "string" then cfg.customText = "" end

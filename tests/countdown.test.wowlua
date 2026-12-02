@@ -1,0 +1,301 @@
+-- The countdown number's position and size on the icons: each ability's, its
+-- copy on the nameplate, and the Battle Shout reminder's.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+
+local E = C_EncodingUtil
+
+local SPOTS = {
+    "CENTER", "TOP", "BOTTOM", "LEFT", "RIGHT", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT",
+    "ABOVE", "BELOW",
+}
+
+@beforeEach
+local function setup()
+    ns.Config("revenge").showCountdown = true
+end
+
+@afterEach
+local function reset()
+    ns.SetUnlocked(nil, nil, false)
+    ns.SetExtrasUnlocked("battleShout", false)
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+    mock.waitFrames(2)
+end
+
+local function iconFrame() return _G["OverpowerAlertRevengeIconFrame"] end
+local function shoutFrame() return _G["OverpowerAlertBattleShoutFrame"] end
+
+-- The countdown ("5.0") somewhere under `frame`.
+local function numberUnder(frame)
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region:GetObjectType() == "FontString" and (region:GetText() or ""):find("^%d+%.%d$") then return region end
+    end
+    for _, child in ipairs({ frame:GetChildren() }) do
+        local found = numberUnder(child)
+        if found then return found end
+    end
+end
+
+-- The number on Revenge's icon, unlocked so it stays up with a sample on it.
+local function iconNumber()
+    ns.SetUnlocked("revenge", "icon", true)
+    mock.waitFrames(2)
+    local layer = iconFrame():GetChildren()
+    return numberUnder(layer)
+end
+
+local function sizeOf(fontString)
+    local _, size = fontString:GetFont()
+    return math.floor(size + 0.5)
+end
+
+local function setCountdown(values)
+    local cfg = ns.Config("revenge")
+    for k, v in pairs(values) do cfg[k] = v end
+    ns.ApplyIconStyle("revenge")
+end
+
+local function setShout(values)
+    local cfg = ns.BattleShoutConfig()
+    for k, v in pairs(values) do cfg[k] = v end
+    ns.ApplyExtras()
+end
+
+-- Where `fs` is on `frame`: the matching one of SPOTS.
+local function spotOf(fs, frame)
+    if fs:GetBottom() >= frame:GetTop() then return "ABOVE" end
+    if fs:GetTop() <= frame:GetBottom() then return "BELOW" end
+    local up, down = frame:GetTop() - fs:GetTop(), fs:GetBottom() - frame:GetBottom()
+    local left, right = fs:GetLeft() - frame:GetLeft(), frame:GetRight() - fs:GetRight()
+    local vertical = math.abs(up - down) < 1 and "" or up < down and "TOP" or "BOTTOM"
+    local horizontal = math.abs(left - right) < 1 and "" or left < right and "LEFT" or "RIGHT"
+    local spot = vertical .. horizontal
+    return spot == "" and "CENTER" or spot
+end
+
+--------------------------------------------------------------------------------
+-- Settings
+--------------------------------------------------------------------------------
+
+@test("every countdown starts centered, at the automatic size")
+local function defaults()
+    for _, ability in ipairs(ns.ABILITIES) do
+        local cfg = ns.Config(ability.key)
+        expect(cfg.countdownSpot).toBe("CENTER")
+        expect(cfg.countdownAutoSize).toBe(true)
+        expect(cfg.countdownSize).toBe(25)
+    end
+    local bs = ns.BattleShoutConfig()
+    expect(bs.countdownSpot).toBe("CENTER")
+    expect(bs.countdownAutoSize).toBe(true)
+    expect(bs.countdownSize).toBe(19)
+end
+
+local function import(data)
+    local payload = E.SerializeCBOR({ v = 1, name = "In", data = data })
+    local text = "!OPA1!" .. E.EncodeBase64(E.CompressString(payload, Enum.CompressionMethod.Deflate))
+    expect(ns.ImportProfile(text, "")).toBe("In")
+end
+
+@test("a profile from before these settings gets the defaults")
+local function oldProfile()
+    import({ revenge = { showCountdown = true, iconSize = 80 }, battleShout = { enabled = true } })
+    expect(ns.Config("revenge").countdownSpot).toBe("CENTER")
+    expect(ns.Config("revenge").countdownAutoSize).toBe(true)
+    expect(ns.Config("revenge").countdownSize).toBe(25)
+    expect(ns.BattleShoutConfig().countdownSpot).toBe("CENTER")
+    expect(ns.BattleShoutConfig().countdownAutoSize).toBe(true)
+    expect(ns.BattleShoutConfig().countdownSize).toBe(19)
+end
+
+@test("bad values are replaced, and sizes kept to whole numbers from 8 to 100")
+local function bad()
+    import({
+        revenge = { countdownSpot = "OUTSIDE", countdownAutoSize = "no", countdownSize = 900 },
+        overpower = { countdownSpot = 3, countdownSize = 1 },
+        victoryrush = { countdownSize = 30.4 },
+        battleShout = { countdownSpot = "MIDDLE", countdownAutoSize = 0, countdownSize = "big" },
+    })
+    expect(ns.Config("revenge").countdownSpot).toBe("CENTER")
+    expect(ns.Config("revenge").countdownAutoSize).toBe(true)
+    expect(ns.Config("revenge").countdownSize).toBe(100)
+    expect(ns.Config("overpower").countdownSpot).toBe("CENTER")
+    expect(ns.Config("overpower").countdownSize).toBe(8)
+    expect(ns.Config("victoryrush").countdownSize).toBe(30)
+    expect(ns.BattleShoutConfig().countdownSpot).toBe("CENTER")
+    expect(ns.BattleShoutConfig().countdownAutoSize).toBe(true)
+    expect(ns.BattleShoutConfig().countdownSize).toBe(19)
+end
+
+@test("export and import keep every spot and the size, for an ability and Battle Shout")
+local function roundTrip()
+    for _, spot in ipairs(SPOTS) do
+        setCountdown({ countdownSpot = spot, countdownAutoSize = false, countdownSize = 40 })
+        setShout({ countdownSpot = spot, countdownAutoSize = false, countdownSize = 33 })
+        ns.ImportProfile(ns.ExportProfile(), "Copy " .. spot)
+        for _, cfg in ipairs({ ns.Config("revenge"), ns.BattleShoutConfig() }) do
+            expect(cfg.countdownSpot).toBe(spot)
+            expect(cfg.countdownAutoSize).toBe(false)
+        end
+        expect(ns.Config("revenge").countdownSize).toBe(40)
+        expect(ns.BattleShoutConfig().countdownSize).toBe(33)
+    end
+end
+
+--------------------------------------------------------------------------------
+-- On the ability icons
+--------------------------------------------------------------------------------
+
+@test("the number sits where it's set to on the icon")
+local function iconSpots()
+    local fs = iconNumber()
+    for _, spot in ipairs(SPOTS) do
+        setCountdown({ countdownSpot = spot })
+        expect(spotOf(fs, iconFrame())).toBe(spot)
+    end
+end
+
+@test("the nameplate copy's number has the same spot and size")
+local function copyMatches()
+    local cfg = ns.Config("revenge")
+    cfg.iconOnNameplate, cfg.nameplateBoth = true, true
+    setCountdown({ countdownSpot = "BELOW", countdownAutoSize = false, countdownSize = 18 })
+    mock.unitOf("target"):showNameplate()
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    local layer = iconFrame():GetChildren()
+    local copy
+    for _, child in ipairs({ iconFrame():GetChildren() }) do
+        if child ~= layer then copy = child end
+    end
+    expect(copy:IsVisible()).toBe(true)
+    local fs = numberUnder(copy)
+    expect(spotOf(fs, copy)).toBe("BELOW")
+    expect(sizeOf(fs)).toBe(18)
+end
+
+@test("the automatic size follows the icon's, from 12 up; a fixed size doesn't")
+local function iconSizes()
+    local fs = iconNumber()
+    setCountdown({ iconSize = 64 })
+    expect(sizeOf(fs)).toBe(25)
+    setCountdown({ iconSize = 100 })
+    expect(sizeOf(fs)).toBe(40)
+    setCountdown({ iconSize = 20 })
+    expect(sizeOf(fs)).toBe(12)
+    setCountdown({ countdownAutoSize = false, countdownSize = 30 })
+    expect(sizeOf(fs)).toBe(30)
+    setCountdown({ iconSize = 150 })
+    expect(sizeOf(fs)).toBe(30)
+    setCountdown({ countdownAutoSize = true })
+    expect(sizeOf(fs)).toBe(60)
+end
+
+@test("changing the font keeps the size and spot")
+local function fontKeeps()
+    local fs = iconNumber()
+    setCountdown({ countdownSpot = "TOPLEFT", countdownAutoSize = false, countdownSize = 30 })
+    ns.General().font = "Morpheus"
+    ns.ApplyFont()
+    expect((fs:GetFont())).toBe(ns.LSM:Fetch("font", "Morpheus"))
+    expect(sizeOf(fs)).toBe(30)
+    expect(spotOf(fs, iconFrame())).toBe("TOPLEFT")
+    ns.General().font = "DEFAULT"
+    ns.ApplyFont()
+end
+
+@test("switching profile applies that profile's spot and size")
+local function profileSwitch()
+    setCountdown({ countdownSpot = "BOTTOM", countdownAutoSize = false, countdownSize = 30 })
+    ns.NewProfile("Other")
+    ns.Config("revenge").showCountdown = true
+    local fs = iconNumber()
+    expect(spotOf(fs, iconFrame())).toBe("CENTER")
+    expect(sizeOf(fs)).toBe(25)
+    ns.SetProfile("Default")
+    fs = iconNumber()
+    expect(spotOf(fs, iconFrame())).toBe("BOTTOM")
+    expect(sizeOf(fs)).toBe(30)
+end
+
+@test("with the icon off, the number beside the text keeps the text's size and place")
+local function besideText()
+    local cfg = ns.Config("revenge")
+    cfg.showIcon, cfg.showText, cfg.textSize = false, true, 48
+    setCountdown({ countdownSpot = "BELOW", countdownAutoSize = false, countdownSize = 12 })
+    ns.ApplyTextStyle("revenge")
+    ns.ShowText("revenge")
+    mock.waitFrames(2)
+    local frame = _G["OverpowerAlertRevengeTextFrame"]
+    local fs = numberUnder(frame)
+    expect(fs:IsVisible()).toBe(true)
+    expect(sizeOf(fs)).toBe(48)
+    expect(fs:GetLeft() > (frame:GetCenter())).toBe(true)
+    expect(spotOf(fs, frame) ~= "BELOW").toBe(true)
+end
+
+-- The "drag to move" hint on an unlocked icon.
+local function hintOn(frame)
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region:GetObjectType() == "FontString" and (region:GetText() or ""):find("drag to move", 1, true) then
+            return region
+        end
+    end
+end
+
+@test("unlocked, a number below the icon doesn't overlap the hint to move it")
+local function hintClear()
+    local fs = iconNumber()
+    local hint = hintOn(iconFrame())
+    local before = hint:GetTop()
+    setCountdown({ countdownSpot = "BELOW", countdownAutoSize = false, countdownSize = 60 })
+    expect(hint:GetTop() <= fs:GetBottom()).toBe(true)
+    setCountdown({ countdownSpot = "CENTER" })
+    expect(hint:GetTop()).toBe(before)
+end
+
+--------------------------------------------------------------------------------
+-- On the Battle Shout reminder
+--------------------------------------------------------------------------------
+
+@test("Battle Shout's number sits where it's set to, also while unlocked")
+local function shoutSpots()
+    ns.SetExtrasUnlocked("battleShout", true)
+    local fs = shoutFrame().timer
+    expect(fs:IsVisible()).toBe(true)
+    for _, spot in ipairs(SPOTS) do
+        setShout({ countdownSpot = spot })
+        expect(spotOf(fs, shoutFrame())).toBe(spot)
+    end
+end
+
+@test("Battle Shout's number is sized to its icon until a size is set")
+local function shoutSizes()
+    local fs = shoutFrame().timer
+    setShout({ iconSize = 80 })
+    expect(sizeOf(fs)).toBe(32)
+    setShout({ countdownAutoSize = false, countdownSize = 15 })
+    expect(sizeOf(fs)).toBe(15)
+    setShout({ iconSize = 120 })
+    expect(sizeOf(fs)).toBe(15)
+end
+
+@test("unlocked, Battle Shout's number below the icon doesn't overlap its hint either")
+local function shoutHint()
+    ns.SetExtrasUnlocked("battleShout", true)
+    local hint = hintOn(shoutFrame())
+    local before = hint:GetTop()
+    setShout({ countdownSpot = "BELOW" })
+    expect(hint:GetTop() <= shoutFrame().timer:GetBottom()).toBe(true)
+    setShout({ countdownSpot = "TOP" })
+    expect(hint:GetTop()).toBe(before)
+end

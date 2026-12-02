@@ -352,3 +352,85 @@ local function executeSlashHint()
     mock.click(Find("execute", L.BAR_GLOW:format(L.EXECUTE)))
     expect(slash:GetTop() > before).toBe(true)
 end
+
+--------------------------------------------------------------------------------
+-- Countdown
+--------------------------------------------------------------------------------
+
+local function Sliders(box)
+    local sliders = {}
+    for _, child in ipairs({ box:GetParent():GetChildren() }) do
+        if child.input then sliders[#sliders + 1] = child end
+    end
+    return sliders
+end
+
+@test("the countdown's position and size show only with the countdown and the icon on")
+local function countdownCollapses()
+    Set("overpower", { showCountdown = false, showIcon = true })
+    Open("overpower")
+    local slash, label = Find("overpower", L.SLASH_HINT), Find("overpower", L.COUNTDOWN_POSITION)
+    local closed = slash:GetTop()
+    expect(label).never.toBeVisible()
+    mock.click(Find("overpower", L.SHOW_COUNTDOWN))
+    expect(ns.Config("overpower").showCountdown).toBe(true)
+    expect(label).toBeVisible()
+    expect(Find("overpower", L.COUNTDOWN_AUTO_SIZE)).toBeVisible()
+    expect(slash:GetTop() < Find("overpower", L.COUNTDOWN_AUTO_SIZE):GetBottom()).toBe(true)
+    expect(slash:GetTop() < closed).toBe(true)
+    mock.click(ShowIconBox("overpower"))
+    expect(label).never.toBeVisible()
+    mock.click(ShowIconBox("overpower"))
+    mock.click(Find("overpower", L.SHOW_COUNTDOWN))
+    expect(label).never.toBeVisible()
+    expect(slash:GetTop()).toBe(closed)
+end
+
+@test("unticking Automatic size shows the size slider beside it, and the size it sets is saved")
+local function countdownSize()
+    Set("overpower", { showCountdown = true, showIcon = true })
+    Open("overpower")
+    local auto = Find("overpower", L.COUNTDOWN_AUTO_SIZE)
+    local slider = Sliders(auto)[1]
+    expect(auto:GetChecked()).toBe(true)
+    expect(slider).never.toBeVisible()
+    local top = Find("overpower", L.SLASH_HINT):GetTop()
+    mock.click(auto)
+    expect(ns.Config("overpower").countdownAutoSize).toBe(false)
+    expect(slider).toBeVisible()
+    expect(Find("overpower", L.SLASH_HINT):GetTop()).toBe(top)
+    slider.Slider:SetValue(44)
+    expect(ns.Config("overpower").countdownSize).toBe(44)
+    mock.click(auto)
+    expect(ns.Config("overpower").countdownAutoSize).toBe(true)
+    expect(ns.Config("overpower").countdownSize).toBe(44)
+    expect(slider).never.toBeVisible()
+end
+
+@test("switching profile reloads the countdown's size settings")
+local function countdownProfile()
+    Set("overpower", { showCountdown = true, countdownAutoSize = false, countdownSize = 44 })
+    Open("overpower")
+    ns.NewProfile("Other")
+    Set("overpower", { showCountdown = true })
+    Open("overpower")
+    local auto = Find("overpower", L.COUNTDOWN_AUTO_SIZE)
+    local slider = Sliders(auto)[1]
+    expect(auto:GetChecked()).toBe(true)
+    expect(slider).never.toBeVisible()
+    ns.SetProfile("Default")
+    expect(auto:GetChecked()).toBe(false)
+    expect(slider).toBeVisible()
+    expect(slider.input:GetText()).toBe("44")
+    expect(ns.Config("overpower").countdownSize).toBe(44)
+end
+
+@test("Execute, which has no countdown, has none of its settings")
+local function executeNoCountdown()
+    local found = false
+    Open("execute")
+    Each(Page("execute"), function(region)
+        if TextOf(region) == L.COUNTDOWN_POSITION or TextOf(region) == L.COUNTDOWN_AUTO_SIZE then found = true end
+    end)
+    expect(found).toBe(false)
+end

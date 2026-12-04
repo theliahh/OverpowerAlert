@@ -48,7 +48,6 @@ ns.ABILITIES = {
         defaults = {
             -- Just the icon: no sound or text unless the player turns them on.
             sound = "NONE",
-            showText = false,
             -- Castable in any stance (confirmed in game); the ticks are there so
             -- players can limit the alert to the stances they want.
             stances = { battle = true, defensive = true, berserker = true },
@@ -69,7 +68,6 @@ ns.ABILITIES = {
             -- Off until the player turns it on, and then just the icon.
             enabled = false,
             sound = "NONE",
-            showText = false,
             stances = { battle = true, defensive = false, berserker = true },
             textY = 360, iconX = 240, iconY = 100,
         },
@@ -102,7 +100,7 @@ local function Defaults(ability)
         customSound = "",
         channel = "Master",
         stances = stances,
-        showText = ability.defaults.showText ~= false,
+        showText = false,          -- off until the player turns it on
         customText = "",           -- shown instead of the ability's text; empty = the default
         textSize = 36,
         textPos = nil, -- { point, relPoint, x, y }; nil = default spot

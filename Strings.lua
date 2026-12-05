@@ -301,6 +301,7 @@ L.EXTRAS_GROUP_HINT = "Grouped: the reminder icons that are up sit next to each 
     "Unlock, then drag the highlighted box to move them all. Right-click it to lock.\n" ..
     "Each reminder's Unlock Icon and Reset Position buttons then move the group too. Sizes are still set per reminder."
 L.HIDE_IN_RESTED = "Hide reminders in rested areas (inns and cities)"
+L.HIDE_OUTSIDE_INSTANCES = "Hide reminders outside instances (dungeons, raids, battlegrounds)"
 L.MOVE_EXTRAS_GROUP_HINT ="Reminders: drag to move, right-click to lock"
 L.BATTLE_SHOUT_DESCRIPTION = "Shows the Battle Shout icon greyed out while the buff is missing, and glowing when 30 seconds or " ..
     "less are left. In combat, where the game hides your buffs, it follows your own shouts."

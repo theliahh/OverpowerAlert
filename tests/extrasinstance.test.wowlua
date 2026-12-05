@@ -1,0 +1,104 @@
+-- "Hide reminders outside instances" (Extras tab): every reminder hides while
+-- the player isn't in a dungeon, raid, battleground or arena, but previews and
+-- unlocked icons still show.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior", timeout = 120 })
+
+local _, ns = ...
+
+local SWORD, DENSE_SHARP = 1001, 12404
+local waited = false
+
+@beforeEach
+local function setup()
+    mock.fake("GetInventoryItemID", function(unit, slot)
+        if unit == "player" and slot == 16 then return SWORD end
+    end)
+    mock.stub(C_Item, "GetItemInfoInstant", function(id)
+        if id ~= SWORD then return nil end
+        return id, "", "", "", 134400, 2, 7
+    end)
+    mock.stub(C_Item, "GetWeaponEnchantInfo", function()
+        return { { hasEnchant = false, enchantType = Enum.ItemEnchantType.Temporary, timeLeft = 0 } }
+    end)
+    mock.stub(C_Item, "GetItemCount", function(id) return id == DENSE_SHARP and 1 or 0 end)
+    mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
+    mock.stub(C_UnitAuras, "GetPlayerAuraBySpellID", function() return nil end)
+    mock.fireEvent("SPELLS_CHANGED")
+    mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    if not waited then mock.waitSeconds(6) end -- past the settle time after login
+    waited = true
+    ns.BattleShoutConfig().enabled = true
+    ns.WeaponEnhancementConfig().enabled = true
+    ns.ApplyExtras()
+    mock.waitFrames(2)
+end
+
+@afterEach
+local function reset()
+    mock.leaveInstance()
+    ns.LockAllExtras()
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+    mock.waitSeconds(0.6)
+end
+
+local function shout() return _G["OverpowerAlertBattleShoutFrame"] end
+local function weapon() return _G["OverpowerAlertWeaponEnhancementButton"] end
+
+-- Reminders re-check every half second, which covers the instance change.
+local function SetInInstance(value)
+    if value then mock.enterInstance("party") else mock.leaveInstance() end
+    mock.waitSeconds(0.6)
+end
+
+@test("off by default: reminders still show outside instances")
+local function offByDefault()
+    expect(ns.ExtrasConfig().hideOutsideInstances).toBe(false)
+    expect(shout()).toBeShown()
+    expect(weapon()).toBeShown()
+end
+
+@test("on: reminders hide outside instances and show inside one")
+local function hidesOutside()
+    ns.ExtrasConfig().hideOutsideInstances = true
+    ns.ApplyExtras()
+    expect(shout()).never.toBeShown()
+    expect(weapon()).never.toBeShown()
+    SetInInstance(true)
+    expect(shout()).toBeShown()
+    expect(weapon()).toBeShown()
+    SetInInstance(false)
+    expect(shout()).never.toBeShown()
+    expect(weapon()).never.toBeShown()
+end
+
+@test("with both options on, a rested area hides them even inside an instance")
+local function withRested()
+    local resting = true
+    mock.fake("IsResting", function() return resting end)
+    ns.ExtrasConfig().hideOutsideInstances = true
+    ns.ExtrasConfig().hideRested = true
+    SetInInstance(true)
+    expect(shout()).never.toBeShown()
+    resting = false
+    mock.fireEvent("PLAYER_UPDATE_RESTING")
+    expect(shout()).toBeShown()
+end
+
+@test("previews and unlocked icons still show outside instances")
+local function previewOutside()
+    ns.ExtrasConfig().hideOutsideInstances = true
+    ns.ApplyExtras()
+    ns.PreviewExtras("battleShout")
+    expect(shout()).toBeShown()
+    mock.waitSeconds(3.6)
+    expect(shout()).never.toBeShown()
+    ns.SetExtrasUnlocked("weaponEnhancement", true)
+    expect(weapon()).toBeShown()
+end

@@ -132,6 +132,24 @@ local function hideRested()
     expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
 end
 
+@test("ticking Hide outside instances saves it and hides the reminders in the open world")
+local function hideOutsideInstances()
+    mock.fake("IsInInstance", function() return false, "none" end)
+    mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
+    mock.fireEvent("SPELLS_CHANGED")
+    ns.BattleShoutConfig().enabled = true
+    Open()
+    ns.ApplyExtras()
+    expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
+    local box = Find(L.HIDE_OUTSIDE_INSTANCES)
+    mock.click(box)
+    expect(ns.ExtrasConfig().hideOutsideInstances).toBe(true)
+    expect(_G["OverpowerAlertBattleShoutFrame"]).never.toBeShown()
+    mock.click(box)
+    expect(ns.ExtrasConfig().hideOutsideInstances).toBe(false)
+    expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
+end
+
 @test("switching profile reloads the tab from the new profile")
 local function profileSwitch()
     ns.NewProfile("On")

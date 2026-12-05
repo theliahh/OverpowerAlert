@@ -864,8 +864,10 @@ local function BuildExtrasPage(content)
     -- Applies to every reminder.
     local hideRested = Checkbox(content, L.HIDE_IN_RESTED, ns.ExtrasConfig, "hideRested")
     hideRested:SetPoint("TOPLEFT", groupHint, "BOTTOMLEFT", -4, -10)
-    local divider = Divider(content, hideRested, 12)
-    divider:SetPoint("TOPLEFT", hideRested, "BOTTOMLEFT", 4, -12)
+    local hideOutside = Checkbox(content, L.HIDE_OUTSIDE_INSTANCES, ns.ExtrasConfig, "hideOutsideInstances")
+    hideOutside:SetPoint("TOPLEFT", hideRested, "BOTTOMLEFT", 0, 0)
+    local divider = Divider(content, hideOutside, 12)
+    divider:SetPoint("TOPLEFT", hideOutside, "BOTTOMLEFT", 4, -12)
 
     -- One reminder: heading, description, on/off, then (in a group that hides
     -- while it's off) `s.build`'s extra controls, the icon size, and the

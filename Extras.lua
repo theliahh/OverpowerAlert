@@ -10,7 +10,9 @@ local L = ns.L -- all text lives in Strings.lua
 -- A middle-click dismisses a reminder: it stays hidden until a fight that
 -- starts after the dismissal ends, the UI reloads, or its own buff is renewed.
 -- With "hide in rested areas" on (ns.ExtrasConfig().hideRested), every
--- reminder also hides while the player is resting.
+-- reminder also hides while the player is resting; with "hide outside
+-- instances" on (hideOutsideInstances), while the player isn't in a dungeon,
+-- raid, battleground or arena.
 
 local TICK = 0.5         -- seconds between re-checks of time-based changes
 local PREVIEW_TIME = 3   -- seconds a preview stays up
@@ -36,10 +38,14 @@ local function InCombat()
     return fighting or InCombatLockdown()
 end
 
--- "Hide in rested areas" is on and the player is in one (an inn, a city).
--- Previews and unlocked icons still show.
-local function HiddenByRest()
-    return ns.ExtrasConfig().hideRested and IsResting and IsResting() and true or false
+-- Hidden by where the player is: "hide in rested areas" is on and they're in
+-- one (an inn, a city), or "hide outside instances" is on and they aren't in
+-- one. Previews and unlocked icons still show.
+local function HiddenByPlace()
+    local cfg = ns.ExtrasConfig()
+    if cfg.hideRested and IsResting and IsResting() then return true end
+    if cfg.hideOutsideInstances and IsInInstance and not IsInInstance() then return true end
+    return false
 end
 
 --------------------------------------------------------------------------------
@@ -410,7 +416,7 @@ local function UpdateBattleShout()
         return
     end
     local look -- nil: hidden
-    if cfg.enabled and shoutKnown and not icon.dismissed and not HiddenByRest() then
+    if cfg.enabled and shoutKnown and not icon.dismissed and not HiddenByPlace() then
         local left = shoutExpires - GetTime()
         if left <= 0 then
             look = "missing"
@@ -605,7 +611,7 @@ local function UpdateWeaponEnhancement()
     local slot, stone
     if ns.WeaponEnhancementConfig().enabled and not fighting and GetTime() >= trustEnchantsAt then
         NoteEnchants(icon)
-        if not icon.dismissed and not HiddenByRest() then slot, stone = FindNeed() end
+        if not icon.dismissed and not HiddenByPlace() then slot, stone = FindNeed() end
     end
     if not slot then
         f:Hide()

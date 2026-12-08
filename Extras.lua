@@ -933,3 +933,557 @@ function ns.InitExtras()
     C_Timer.NewTicker(TICK, UpdateAll)
     ns.ApplyExtras()
 end
+
+--------------------------------------------------------------------------------
+-- TEMPORARY probe (/opa shoutprobe): what the game still tells an addon about
+-- Battle Shout in combat, to find something better than timing the player's
+-- own casts. Each candidate is read every 0.25 s and printed when it changes;
+-- secret values print as <secret>. "/opa shoutprobe dump" prints everything
+-- once, tooltip text included. A second icon ("probe", above the character)
+-- shows a countdown driven only by the game's duration object for the buff, to
+-- check by eye whether it keeps time in combat. Remove once answered.
+--------------------------------------------------------------------------------
+
+do
+    local PREFIX = "|cffffd100OPA shout|r"
+    local POLL = 0.25
+    local VIEWERS = { "EssentialCooldownViewer", "UtilityCooldownViewer", "BuffIconCooldownViewer", "BuffBarCooldownViewer" }
+
+    local probe, probeIcon
+    local last = {}          -- [reading] = text last printed
+    local errors = {}        -- [what] = true once its error was printed
+    local trackedID          -- the buff's auraInstanceID, learned while readable
+    local secretCasts = {}   -- [unit] = GetTime() a secret cast was last printed
+    local shoutName          -- localized, read once; false if unreadable
+
+    local function Out(text)
+        print(string.format("%s %.1f %s", PREFIX, GetTime(), text))
+    end
+
+    local function Show(v)
+        if not Readable(v) then return "<secret>" end
+        if type(v) == "number" and v ~= math.floor(v) then return string.format("%.1f", v) end
+        return tostring(v)
+    end
+
+    -- pcall that prints each distinct failure once and returns its text.
+    local function Try(what, f, ...)
+        if not f then return false, "n/a" end
+        local results = { pcall(f, ...) }
+        if not results[1] then
+            if not errors[what] then
+                errors[what] = true
+                Out("ERROR " .. what .. ": " .. tostring(results[2]))
+            end
+            return false, "err"
+        end
+        return unpack(results)
+    end
+
+    local function IsShoutID(v)
+        return Readable(v) and v ~= nil and IS_BATTLE_SHOUT[v] or false
+    end
+
+    local function ShoutName()
+        if shoutName == nil then
+            local ok, n = Try("GetSpellName", C_Spell and C_Spell.GetSpellName, 6673)
+            shoutName = ok and Readable(n) and n or false
+        end
+        return shoutName
+    end
+
+    local function KnownRank()
+        for _, id in ipairs(BATTLE_SHOUT_RANKS) do
+            if IsKnown(id) then return id end
+        end
+        return 6673
+    end
+
+    local function AuraText(aura)
+        if not Readable(aura) then return "<secret>" end
+        if aura == nil then return "nil" end
+        if type(aura) ~= "table" then return type(aura) end
+        local ok, text = pcall(function()
+            return string.format("spell=%s inst=%s exp=%s dur=%s src=%s",
+                Show(aura.spellId), Show(aura.auraInstanceID), Show(aura.expirationTime),
+                Show(aura.duration), Show(aura.sourceUnit))
+        end)
+        return ok and text or "unreadable table"
+    end
+
+    -- Feed the probe icon's cooldown from the game's duration object for the
+    -- tracked instance (no addon arithmetic involved).
+    local function FeedIcon()
+        if not probeIcon then return end
+        if not trackedID then
+            probeIcon.cooldown:Clear()
+            probeIcon.texture:SetDesaturated(true)
+            return
+        end
+        probeIcon.texture:SetDesaturated(false)
+        local ok, duration = Try("GetAuraDuration", C_UnitAuras.GetAuraDuration, "player", trackedID)
+        if not ok or duration == nil then return end
+        local fed = Try("SetCooldownFromDurationObject", probeIcon.cooldown.SetCooldownFromDurationObject,
+            probeIcon.cooldown, duration)
+        if not fed then
+            -- Fallback: the plain setter, with whatever the object gives.
+            Try("SetCooldown(duration)", function()
+                probeIcon.cooldown:SetCooldown(duration:GetStartTime(), duration:GetTotalDuration())
+            end)
+        end
+    end
+
+    local function Learn(aura, how)
+        if type(aura) ~= "table" or not Readable(aura) then return end
+        local ok, id, spell = pcall(function() return aura.auraInstanceID, aura.spellId end)
+        if not ok or not Readable(id) or type(id) ~= "number" then return end
+        if id ~= trackedID then
+            trackedID = id
+            Out(string.format("TRACK auraInstanceID=%d (spell %s, from %s)", id, Show(spell), how))
+            FeedIcon()
+        end
+    end
+
+    ----------------------------------------------------------------------------
+    -- Readings: each returns one line; a change prints it.
+    ----------------------------------------------------------------------------
+
+    local READINGS = {}
+    local function Reading(name, fn) READINGS[#READINGS + 1] = { name = name, fn = fn } end
+
+    Reading("state", function()
+        local S = C_Secrets or {}
+        local _, aurasSecret = Try("ShouldAurasBeSecret", S.ShouldAurasBeSecret)
+        local _, restricted = Try("HasSecretRestrictions", S.HasSecretRestrictions)
+        return string.format("combat=%s aurasSecret=%s restricted=%s",
+            Show(InCombatLockdown()), Show(aurasSecret), Show(restricted))
+    end)
+
+    -- SecrecyLevel: 0 never secret, 1 always, 2 depends (combat and so on).
+    Reading("secrecy", function()
+        local S, rank = C_Secrets or {}, KnownRank()
+        local _, aura = Try("GetSpellAuraSecrecy", S.GetSpellAuraSecrecy, rank)
+        local _, auraNow = Try("ShouldSpellAuraBeSecret", S.ShouldSpellAuraBeSecret, rank)
+        local _, cast = Try("GetSpellCastSecrecy", S.GetSpellCastSecrecy, rank)
+        return string.format("rank=%d auraSecrecy=%s auraSecretNow=%s castSecrecy=%s",
+            rank, Show(aura), Show(auraNow), Show(cast))
+    end)
+
+    local function BySpellID(what, f, ...)
+        local args = { ... }
+        for _, id in ipairs(BATTLE_SHOUT_RANKS) do
+            args[#args + 1] = id
+            local ok, aura = Try(what, f, unpack(args))
+            args[#args] = nil
+            if not ok then return aura end
+            if not Readable(aura) then return "<secret> at rank " .. id end
+            if aura ~= nil then
+                Learn(aura, what)
+                return id .. ": " .. AuraText(aura)
+            end
+        end
+        return "nil"
+    end
+
+    Reading("byPlayerID", function()
+        return BySpellID("GetPlayerAuraBySpellID", C_UnitAuras.GetPlayerAuraBySpellID)
+    end)
+
+    Reading("byUnitID", function()
+        return BySpellID("GetUnitAuraBySpellID", C_UnitAuras.GetUnitAuraBySpellID, "player")
+    end)
+
+    Reading("byName", function()
+        local name = ShoutName()
+        if not name then return "no name" end
+        local ok, aura = Try("GetAuraDataBySpellName", C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
+        if not ok then return aura end
+        Learn(aura, "GetAuraDataBySpellName")
+        return AuraText(aura)
+    end)
+
+    -- The player's buff instance IDs: is the tracked one still among them?
+    Reading("instanceList", function()
+        local ok, ids = Try("GetUnitAuraInstanceIDs", C_UnitAuras.GetUnitAuraInstanceIDs, "player", "HELPFUL")
+        if not ok then return ids end
+        if not Readable(ids) then return "<secret>" end
+        if type(ids) ~= "table" then return Show(ids) end
+        local secret, has = 0, false
+        for _, id in ipairs(ids) do
+            if not Readable(id) then
+                secret = secret + 1
+            elseif id == trackedID then
+                has = true
+            end
+        end
+        return string.format("n=%d secretIDs=%d hasTracked=%s", #ids, secret,
+            trackedID and tostring(has) or "no id yet")
+    end)
+
+    -- Slot walk, as AuraUtil.ForEachAura does: is the spell ID readable?
+    Reading("slots", function()
+        local results = { Try("GetAuraSlots", C_UnitAuras.GetAuraSlots, "player", "HELPFUL") }
+        if not results[1] then return results[2] end
+        local n, secretSpell, found = 0, 0, "none"
+        for i = 3, #results do
+            local slot = results[i]
+            n = n + 1
+            if not Readable(slot) then
+                secretSpell = secretSpell + 1
+            else
+                local ok, aura = Try("GetAuraDataBySlot", C_UnitAuras.GetAuraDataBySlot, "player", slot)
+                if ok and Readable(aura) and type(aura) == "table" then
+                    local spell = aura.spellId
+                    if not Readable(spell) then
+                        secretSpell = secretSpell + 1
+                    elseif IS_BATTLE_SHOUT[spell] then
+                        found = "slot " .. Show(slot) .. " " .. AuraText(aura)
+                        Learn(aura, "GetAuraDataBySlot")
+                    end
+                elseif ok then
+                    secretSpell = secretSpell + 1
+                end
+            end
+        end
+        return string.format("n=%d secretSpell=%d shout=%s", n, secretSpell, found)
+    end)
+
+    -- Lookups by the instance ID learned out of combat.
+    Reading("instance", function()
+        if not trackedID then return "no id yet" end
+        local U, S = C_UnitAuras, C_Secrets or {}
+        local okData, aura = Try("GetAuraDataByAuraInstanceID", U.GetAuraDataByAuraInstanceID, "player", trackedID)
+        local _, secret = Try("ShouldUnitAuraInstanceBeSecret", S.ShouldUnitAuraInstanceBeSecret, "player", trackedID)
+        local _, filtered = Try("IsAuraFilteredOutByInstanceID", U.IsAuraFilteredOutByInstanceID, "player", trackedID, "HELPFUL")
+        local _, hasExp = Try("DoesAuraHaveExpirationTime", U.DoesAuraHaveExpirationTime, "player", trackedID)
+        return string.format("id=%d data={%s} secret=%s filteredOut=%s hasExpiration=%s",
+            trackedID, okData and AuraText(aura) or Show(aura), Show(secret), Show(filtered), Show(hasExp))
+    end)
+
+    Reading("durationObject", function()
+        if not trackedID then return "no id yet" end
+        local ok, d = Try("GetAuraDuration", C_UnitAuras.GetAuraDuration, "player", trackedID)
+        if not ok then return d end
+        if d == nil then return "nil" end
+        local _, ends = Try("duration:GetEndTime", d.GetEndTime, d)
+        local _, total = Try("duration:GetTotalDuration", d.GetTotalDuration, d)
+        local _, expired = Try("duration:HasExpired", d.HasExpired, d)
+        return string.format("end=%s total=%s expired=%s", Show(ends), Show(total), Show(expired))
+    end)
+
+    -- Blizzard's own buff buttons: what they hold for the shout.
+    Reading("buffFrame", function()
+        local frames = BuffFrame and BuffFrame.auraFrames
+        if type(frames) ~= "table" then return "no BuffFrame.auraFrames" end
+        local shown, match = 0, "none"
+        for i, button in ipairs(frames) do
+            if button:IsShown() then shown = shown + 1 end
+            local info = button.buttonInfo
+            if match == "none" and type(info) == "table" then
+                local inst, tex = info.auraInstanceID, info.texture
+                local byID = trackedID and Readable(inst) and inst == trackedID
+                local byTex = Readable(tex) and tex == BATTLE_SHOUT_ICON
+                if byID or byTex then
+                    match = string.format("#%d by %s shown=%s tex=%s exp=%s", i, byID and "id" or "icon",
+                        Show(button:IsShown()), Show(tex), Show(info.expirationTime))
+                elseif not Readable(inst) or not Readable(tex) then
+                    match = "unknown (button #" .. i .. " id/icon secret)"
+                end
+            end
+        end
+        return string.format("buttons=%d shown=%d shout=%s", #frames, shown, match)
+    end)
+
+    -- Cooldown Manager item frames set up for Battle Shout, if any.
+    Reading("cooldownManager", function()
+        local parts = {}
+        for _, viewerName in ipairs(VIEWERS) do
+            local viewer = _G[viewerName]
+            if viewer and viewer.GetItemFrames then
+                local ok, frames = Try(viewerName .. ":GetItemFrames", viewer.GetItemFrames, viewer)
+                if ok and type(frames) == "table" then
+                    for _, f in ipairs(frames) do
+                        local okInfo, info = Try("item:GetCooldownInfo", f.GetCooldownInfo, f)
+                        local isShout = false
+                        if okInfo and type(info) == "table" then
+                            isShout = IsShoutID(info.spellID) or IsShoutID(info.overrideSpellID)
+                            for _, id in ipairs(info.linkedSpellIDs or {}) do
+                                isShout = isShout or IsShoutID(id)
+                            end
+                        end
+                        if isShout then
+                            local _, inst = Try("item:GetAuraSpellInstanceID", f.GetAuraSpellInstanceID, f)
+                            local _, active = Try("item:IsActive", f.IsActive, f)
+                            parts[#parts + 1] = string.format("%s shown=%s active=%s fromAura=%s inst=%s",
+                                viewerName, Show(f:IsShown()), Show(active), Show(f.wasSetFromAura), Show(inst))
+                            if Readable(inst) and type(inst) == "number" and inst ~= trackedID then
+                                trackedID = inst
+                                Out("TRACK auraInstanceID=" .. inst .. " (from " .. viewerName .. ")")
+                                FeedIcon()
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return #parts > 0 and table.concat(parts, " | ") or "no Battle Shout item"
+    end)
+
+    -- What the reminder itself believes.
+    Reading("reminder", function()
+        local icon = icons.battleShout
+        return string.format("exp=%s dur=%s shown=%s", shoutExpires == math.huge and "inf" or Show(shoutExpires),
+            Show(shoutDuration), Show(icon and icon.frame:IsShown()))
+    end)
+
+    local function Poll(force)
+        for _, r in ipairs(READINGS) do
+            local ok, text = pcall(r.fn)
+            if not ok then text = "error: " .. tostring(text) end
+            if force or text ~= last[r.name] then
+                last[r.name] = text
+                Out(r.name .. " " .. text)
+            end
+        end
+    end
+
+    -- Once at start and in a dump: the lists Blizzard keeps Battle Shout in.
+    local function Static()
+        local S = C_Secrets or {}
+        local secrecy = {}
+        for _, id in ipairs(BATTLE_SHOUT_RANKS) do
+            local _, level = Try("GetSpellAuraSecrecy", S.GetSpellAuraSecrecy, id)
+            secrecy[#secrecy + 1] = id .. (IsKnown(id) and "*" or "") .. "=" .. Show(level)
+        end
+        Out("aura secrecy by rank (* known): " .. table.concat(secrecy, " "))
+
+        local CV = C_CooldownViewer
+        if not CV then
+            Out("no C_CooldownViewer")
+            return
+        end
+        local _, available, why = Try("IsCooldownViewerAvailable", CV.IsCooldownViewerAvailable)
+        Out("cooldown manager available=" .. Show(available) .. " " .. Show(why))
+
+        local ok, items = Try("GetGroupBuffItems", CV.GetGroupBuffItems)
+        local found = false
+        if ok and type(items) == "table" then
+            for _, item in ipairs(items) do
+                if IsShoutID(item.spellID) or IsShoutID(item.displaySpellID) or item.name == ShoutName() then
+                    found = true
+                    Out(string.format("group buff item: spellID=%s display=%s name=%s flags=%s known=%s",
+                        Show(item.spellID), Show(item.displaySpellID), Show(item.name), Show(item.flags), Show(item.isKnown)))
+                end
+            end
+            if not found then Out("group buff items: " .. #items .. ", none is Battle Shout") end
+        end
+        local okHidden, hidden = Try("GetHiddenGroupBuffs", C_UnitAuras.GetHiddenGroupBuffs)
+        if okHidden and type(hidden) == "table" then
+            local isHidden = false
+            for _, id in ipairs(hidden) do isHidden = isHidden or IsShoutID(id) end
+            Out("hidden group buffs: " .. #hidden .. ", Battle Shout hidden=" .. tostring(isHidden))
+        end
+
+        for category = 0, 8 do
+            local okSet, ids = Try("GetCooldownViewerCategorySet", CV.GetCooldownViewerCategorySet, category, true)
+            if okSet and type(ids) == "table" then
+                for _, cooldownID in ipairs(ids) do
+                    local okInfo, info = Try("GetCooldownViewerCooldownInfo", CV.GetCooldownViewerCooldownInfo, cooldownID)
+                    if okInfo and type(info) == "table" then
+                        local isShout = IsShoutID(info.spellID) or IsShoutID(info.overrideSpellID)
+                        for _, id in ipairs(info.linkedSpellIDs or {}) do isShout = isShout or IsShoutID(id) end
+                        if isShout then
+                            Out(string.format("cooldown manager category %d: cooldownID=%s spell=%s selfAura=%s hasAura=%s known=%s",
+                                category, Show(cooldownID), Show(info.spellID), Show(info.selfAura),
+                                Show(info.hasAura), Show(info.isKnown)))
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Everything at once, plus the values that change by the second.
+    local function Dump()
+        Out("---- dump ----")
+        Static()
+        Poll(true)
+        if not trackedID then return end
+        local U = C_UnitAuras
+        local ok, d = Try("GetAuraDuration", U.GetAuraDuration, "player", trackedID)
+        if ok and d ~= nil then
+            local _, left = Try("duration:GetRemainingDuration", d.GetRemainingDuration, d)
+            Out("duration object remaining=" .. Show(left))
+        end
+        local rank = KnownRank()
+        local _, extended = Try("GetRefreshExtendedDuration", U.GetRefreshExtendedDuration, "player", trackedID, rank)
+        local _, base = Try("GetAuraBaseDuration", U.GetAuraBaseDuration, "player", trackedID, rank)
+        Out("recast would give " .. Show(extended) .. " s; base duration " .. Show(base))
+        local okTip, tip = Try("GetUnitBuffByAuraInstanceID", C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID,
+            "player", trackedID, "HELPFUL")
+        if okTip and Readable(tip) and type(tip) == "table" and type(tip.lines) == "table" then
+            for i, line in ipairs(tip.lines) do
+                Out(string.format("tooltip %d: %s", i, Show(line.leftText)))
+            end
+        elseif okTip then
+            Out("tooltip: " .. Show(tip))
+        end
+    end
+
+    ----------------------------------------------------------------------------
+    -- Events
+    ----------------------------------------------------------------------------
+
+    local function OnAura(info)
+        if not Readable(info) or type(info) ~= "table" then
+            Out("UNIT_AURA info=" .. Show(info))
+            return
+        end
+        if not Readable(info.isFullUpdate) then
+            Out("UNIT_AURA isFullUpdate=<secret>")
+        elseif info.isFullUpdate then
+            Out("UNIT_AURA full update")
+        end
+        local notes, touched = {}, false
+        local addedOther = 0
+        -- Each list can itself be secret: say so rather than walk it.
+        local added = info.addedAuras
+        if not Readable(added) then
+            notes[#notes + 1] = "addedAuras=<secret>"
+            added = nil
+        end
+        for _, aura in ipairs(added or {}) do
+            local spell, inst = aura.spellId, aura.auraInstanceID
+            if IsShoutID(spell) then
+                notes[#notes + 1] = "ADDED shout " .. AuraText(aura)
+                Learn(aura, "UNIT_AURA added")
+                touched = true
+            elseif not Readable(spell) then
+                notes[#notes + 1] = "added inst=" .. Show(inst) .. " spell=<secret>"
+            else
+                addedOther = addedOther + 1
+            end
+        end
+        local function Scan(list, label)
+            if not Readable(list) then
+                notes[#notes + 1] = label .. "=<secret>"
+                return
+            end
+            local secret = 0
+            for _, id in ipairs(list or {}) do
+                if not Readable(id) then
+                    secret = secret + 1
+                elseif trackedID and id == trackedID then
+                    notes[#notes + 1] = label .. " TRACKED " .. id
+                    touched = true
+                end
+            end
+            if secret > 0 then notes[#notes + 1] = label .. " " .. secret .. " secret id(s)" end
+        end
+        Scan(info.updatedAuraInstanceIDs, "updated")
+        Scan(info.removedAuraInstanceIDs, "removed")
+        if #notes > 0 then
+            if addedOther > 0 then notes[#notes + 1] = addedOther .. " other added" end
+            Out("UNIT_AURA " .. table.concat(notes, "; "))
+        end
+        if touched then
+            -- Read the instance again right away: does a lookup still work?
+            Poll()
+            FeedIcon()
+        end
+    end
+
+    local function OnCast(unit, spellID)
+        if not Readable(spellID) then
+            local now = GetTime()
+            if unit == "player" or now - (secretCasts[unit] or 0) > 10 then
+                secretCasts[unit] = now
+                Out("CAST by " .. Show(unit) .. " spellID=<secret>")
+            end
+            return
+        end
+        if not IS_BATTLE_SHOUT[spellID] then return end
+        local ok, name = pcall(UnitName, unit)
+        Out(string.format("CAST Battle Shout %d by %s (%s)", spellID, Show(unit), ok and Show(name) or "?"))
+        C_Timer.After(0.3, function() if probe then Poll() end end)
+    end
+
+    local function OnEvent(_, event, ...)
+        if event == "UNIT_AURA" then
+            local unit, info = ...
+            if unit ~= "player" then return end
+            local ok, err = pcall(OnAura, info)
+            if not ok then Out("UNIT_AURA handler error: " .. tostring(err)) end
+        elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+            local unit, _, spellID = ...
+            OnCast(unit, spellID)
+        elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+            Out(event == "PLAYER_REGEN_DISABLED" and "==== COMBAT START ====" or "==== COMBAT END ====")
+            -- InCombatLockdown() catches up a moment later.
+            C_Timer.After(0.1, function() if probe then Poll(true) end end)
+            C_Timer.After(1.0, function() if probe then Poll() end end)
+        elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+            local addon, func = ...
+            if addon == ADDON_NAME then Out(event .. " " .. Show(func)) end
+        end
+    end
+
+    local function CreateProbeIcon()
+        local f = CreateFrame("Frame", "OverpowerAlertShoutProbeIcon", UIParent)
+        f:SetSize(40, 40)
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
+        f.texture = f:CreateTexture(nil, "ARTWORK")
+        f.texture:SetAllPoints()
+        f.texture:SetTexture(BATTLE_SHOUT_ICON)
+        f.cooldown = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
+        f.cooldown:SetAllPoints()
+        f.cooldown:SetReverse(true)
+        if f.cooldown.SetHideCountdownNumbers then f.cooldown:SetHideCountdownNumbers(false) end
+        local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        label:SetPoint("BOTTOM", f, "TOP", 0, 2)
+        label:SetText("probe")
+        return f
+    end
+
+    function ns.ToggleShoutProbe(arg)
+        if arg == "dump" then
+            if not probe then Out("not running; /opa shoutprobe to start") return end
+            local ok, err = pcall(Dump)
+            if not ok then Out("dump error: " .. tostring(err)) end
+            return
+        end
+        if probe then
+            probe:UnregisterAllEvents()
+            probe:SetScript("OnUpdate", nil)
+            probe = nil
+            if probeIcon then probeIcon:Hide() end
+            Out("off")
+            return
+        end
+        wipe(last)
+        wipe(errors)
+        wipe(secretCasts)
+        probe = CreateFrame("Frame")
+        probe:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED") -- every unit: other warriors' shouts too
+        probe:RegisterEvent("PLAYER_REGEN_DISABLED")
+        probe:RegisterEvent("PLAYER_REGEN_ENABLED")
+        probe:RegisterEvent("ADDON_ACTION_BLOCKED")
+        probe:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+        pcall(probe.RegisterUnitEvent, probe, "UNIT_AURA", "player")
+        probe:SetScript("OnEvent", OnEvent)
+        local elapsed = 0
+        probe:SetScript("OnUpdate", function(_, dt)
+            elapsed = elapsed + dt
+            if elapsed < POLL then return end
+            elapsed = 0
+            Poll()
+        end)
+        probeIcon = probeIcon or CreateProbeIcon()
+        probeIcon:Show()
+        Out("on (/opa shoutprobe again to stop, /opa shoutprobe dump for everything)")
+        local ok, err = pcall(Static)
+        if not ok then Out("static error: " .. tostring(err)) end
+        Poll(true)
+        FeedIcon()
+    end
+end

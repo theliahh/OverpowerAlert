@@ -272,7 +272,14 @@ local function BuildAbilityPage(content, ability)
         local onCooldown = CreateCheckbox(content, L.SHOW_ON_COOLDOWN:format(ability.name),
             abilityKey, "showOnCooldown", stanceHint, -8)
         onCooldown:SetPoint("TOPLEFT", stanceHint, "BOTTOMLEFT", -4, -8)
-        soundLabel:SetPoint("TOPLEFT", onCooldown, "BOTTOMLEFT", 4, -16)
+        local last = onCooldown
+        -- Overpower only: other abilities don't know which mob they're for.
+        if abilityKey == "overpower" then
+            local targetOnly = CreateCheckbox(content, L.TARGET_ONLY, abilityKey, "targetOnly", onCooldown, 0)
+            targetOnly:HookScript("OnClick", function() ns.Check() end)
+            last = targetOnly
+        end
+        soundLabel:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -16)
     end
 
     ---------------------------------------------------------------------------

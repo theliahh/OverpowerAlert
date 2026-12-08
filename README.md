@@ -47,6 +47,9 @@ There's also a tab for each ability, and every setting below is set separately f
 - **Enable:** turn that ability's alert on or off.
 - **Alert in:** the stances to alert in (see above).
 - **Alert even while on cooldown** (off by default): alerts as soon as the opening is up, even if the ability is on cooldown. Until it's ready, the icon is greyed out with a cooldown swipe and no glow.
+- **Only alert when your target dodged** (Overpower only, off by default): ignores openings from dodges by mobs other than your target, such as Rend, Cleave or Sweeping Strikes hitting another mob. Overpower only works on the mob that dodged, so the alert follows your target:
+  - Targeting the mob that dodged while the opening is still up alerts then. Targeting away from it hides the alert, and targeting it again alerts again.
+  - The game sometimes reports which mob dodged up to about half a second late. In Battle Stance the alert still comes at once, because the game says whether Overpower is usable on your target. In other stances it waits for that report, up to a second, before alerting. With no report at all, your target is assumed.
 - **Alert sound:** pick from:
   - **None:** no sound.
   - **Cooldown Manager sounds:** the 67 sounds Blizzard's Cooldown Manager offers for its alerts, in the same categories (Animals, Devices, Impacts, Instruments, Warcraft II, Warcraft III). Its "Short" category is left out because none of its sounds play on Forever. The default is Warhorn for Overpower. Revenge, Victory Rush and Execute have no sound by default.

@@ -121,6 +121,7 @@ local function Defaults(ability)
         barGlow = false,           -- glow the ability's action bar buttons
         barGlowStyle = "proc",
         showOnCooldown = false,    -- alert even while the ability is on cooldown
+        targetOnly = false,        -- Overpower only: alert only while the mob that dodged is the target
         tintNoRage = false,        -- tint the icon blue while short on rage
         rageEnabled = false,       -- change the icon's look below rageThreshold
         rageThreshold = 30,        -- 1 to 100 rage
@@ -1200,6 +1201,14 @@ function ns.AlertsAllowed()
     return inCombat or not ns.General().combatOnly
 end
 
+local OverpowerOnTarget -- with the Overpower code below
+
+-- Overpower with "only my target" on: the opening counts only while the mob
+-- that dodged is the target.
+local function OffTarget(abilityKey)
+    return abilityKey == "overpower" and ns.Config(abilityKey).targetOnly and OverpowerOnTarget() ~= true
+end
+
 -- Alert for the current opening if it hasn't been yet and everything allows
 -- it. Called whenever something relevant changes, and on a timer in combat.
 local function MaybeAlert(abilityKey)
@@ -1207,6 +1216,9 @@ local function MaybeAlert(abilityKey)
     if st.alerted or not st.spellID or not cfg.enabled or not InOpening(abilityKey) then return end
     local stance = ns.CurrentStance()
     if not (stance and cfg.stances[stance]) then return end
+    -- Not the target's opening, or not known yet: wait. Targeting the mob
+    -- that dodged alerts then.
+    if OffTarget(abilityKey) then return end
     -- On cooldown: wait for it, unless the player wants the alert anyway (the
     -- icon then shows greyed out with the cooldown swipe).
     if not cfg.showOnCooldown and OnCooldown(abilityKey) then return end
@@ -1260,8 +1272,21 @@ end
 local CheckVictorious, CheckExecute -- with the Victory Rush and Execute code below
 local lastStance -- the stance at the previous Check
 
+-- "Only my target": the player turned away from the mob that dodged, so its
+-- alert goes. Targeting that mob again alerts again, while the opening lasts.
+-- Not while it can't be told yet (a new dodge just came): the alert stays
+-- until the dodge report says it's another mob's.
+local function CheckOverpowerTarget()
+    local st = state.overpower
+    if st.alerted and ns.Config("overpower").targetOnly and OverpowerOnTarget() == false then
+        st.alerted = false
+        if ns.HideAlert then ns.HideAlert("overpower") end
+    end
+end
+
 local function Check()
     CheckVictorious()
+    CheckOverpowerTarget()
     local stance = ns.CurrentStance()
     CheckExecute(stance)
     for _, ability in ipairs(ns.ABILITIES) do
@@ -1317,11 +1342,16 @@ end
 --   * Until a dodge is matched, the target is the best guess.
 -- Its nameplate is remembered so the icon can stay on it, and its GUID (when
 -- readable) finds the nameplate again if it goes off screen and comes back.
-local dodger = { known = false, plate = nil, guid = nil }
+-- `matched`: a dodge report named the mob (otherwise it's the target guess).
+-- `wasTarget`, `targetEpoch`: it was the target then, and which target that
+-- was (targetEpoch counts target changes), for when neither its GUID nor its
+-- nameplate can be compared with the target's.
+local dodger = { known = false, plate = nil, guid = nil, matched = false, wasTarget = false, targetEpoch = 0 }
 local DODGE_BEFORE, DODGE_AFTER = 0.5, 1.0 -- how far a dodge can be from its combo point
 local comboGainedAt = -math.huge
 local dodgerIsTarget = false -- matched to a dodge by the target: settled
 local recentDodges = {} -- { time, plate, guid, isTarget }, the last DODGE_BEFORE seconds
+local targetEpoch = 0
 
 local function PlateFor(unit)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
@@ -1338,12 +1368,14 @@ end
 
 local function ForgetDodger()
     dodger.known, dodger.plate, dodger.guid = false, nil, nil
+    dodger.matched, dodger.wasTarget = false, false
     dodgerIsTarget = false
     comboGainedAt = -math.huge
 end
 
 local function UseDodge(dodge)
     dodger.known, dodger.plate, dodger.guid = true, dodge.plate, dodge.guid
+    dodger.matched, dodger.wasTarget, dodger.targetEpoch = true, dodge.isTarget, targetEpoch
     dodgerIsTarget = dodge.isTarget
 end
 
@@ -1358,6 +1390,7 @@ local function RememberDodger()
         dodger.known = true
         dodger.plate = PlateFor("target")
         dodger.guid = UnitGUIDIfReadable("target")
+        dodger.wasTarget, dodger.targetEpoch = true, targetEpoch
     end
     local match
     for _, dodge in ipairs(recentDodges) do
@@ -1366,6 +1399,25 @@ local function RememberDodger()
         end
     end
     if match then UseDodge(match) end
+    -- "Only my target" waits for the dodge report up to DODGE_AFTER; out of
+    -- combat there's no ticker to look again once that's over.
+    C_Timer.After(DODGE_AFTER + 0.05, function() MaybeAlert("overpower") end)
+end
+
+-- Whether the Overpower opening is on the target: true or false, or nil
+-- while it can't be told yet (just after the combo point, before the dodge
+-- report that names the mob).
+function OverpowerOnTarget()
+    -- In Battle Stance the game says outright: Overpower is only usable on
+    -- the mob that dodged.
+    if ns.IsUsable("overpower") then return true end
+    if not dodger.matched and GetTime() - comboGainedAt <= DODGE_AFTER then return nil end
+    if not dodger.known then return false end
+    local guid = UnitGUIDIfReadable("target")
+    if dodger.guid and guid then return dodger.guid == guid end
+    local plate = PlateFor("target")
+    if dodger.plate and plate then return dodger.plate == plate end
+    return dodger.wasTarget and dodger.targetEpoch == targetEpoch
 end
 
 -- A mob dodged (any nameplate, or the target).
@@ -1380,7 +1432,10 @@ local function OnMobDodge(unit)
     while recentDodges[1] and now - recentDodges[1].time > DODGE_BEFORE do table.remove(recentDodges, 1) end
     recentDodges[#recentDodges + 1] = dodge
     -- The dodge that goes with a combo point just gained.
-    if now - comboGainedAt <= DODGE_AFTER and not dodgerIsTarget then UseDodge(dodge) end
+    if now - comboGainedAt <= DODGE_AFTER and not dodgerIsTarget then
+        UseDodge(dodge)
+        MaybeAlert("overpower") -- "only my target" was waiting for it
+    end
 end
 
 -- Nameplates are reused for other mobs, so drop ours when its mob loses it,
@@ -1645,6 +1700,7 @@ end
 
 -- A new target starts over: its health has nothing to do with the last one's.
 local function OnTargetChanged()
+    targetEpoch = targetEpoch + 1
     if executeUp then
         executeUp = false
         EndOpening("execute")
@@ -1675,6 +1731,12 @@ end
 -- up while this is true.
 function ns.IsActive(abilityKey)
     if not ns.AlertsAllowed() then return false end
+    if abilityKey == "overpower" and ns.Config(abilityKey).targetOnly then
+        -- Another mob's opening: nothing to show or glow. Not known yet:
+        -- whatever is showing stays.
+        local onTarget = OverpowerOnTarget()
+        if onTarget == false or (onTarget == nil and not state.overpower.alerted) then return false end
+    end
     if InOpening(abilityKey) then return true end
     -- Victory Rush's opening runs to the buff's own end time.
     if abilityKey == "victoryrush" then return false end
@@ -1841,6 +1903,10 @@ SLASH_OVERPOWERALERT1 = "/opa"
 SLASH_OVERPOWERALERT2 = "/overpoweralert"
 SlashCmdList.OVERPOWERALERT = function(msg)
     local cmd, arg = strlower(strtrim(msg or "")):match("^(%S*)%s*(.-)$")
+    if cmd == "shoutprobe" and ns.ToggleShoutProbe then -- TEMPORARY, see the probe in Extras.lua
+        ns.ToggleShoutProbe(arg)
+        return
+    end
     local abilityKey = ABILITY_ALIASES[arg]
     if arg ~= "" and not abilityKey then
         Print(L.UNKNOWN_ABILITY:format(arg))

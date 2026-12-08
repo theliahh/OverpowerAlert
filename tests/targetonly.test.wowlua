@@ -1,0 +1,142 @@
+-- Overpower's "only my target" option: openings from other mobs' dodges
+-- (Rend, Cleave, Sweeping Strikes on a mob that isn't the target) don't
+-- alert, and the alert follows whether the mob that dodged is the target.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+
+local OVERPOWER = { [11585] = true, [11584] = true, [7887] = true, [7384] = true }
+local first, second
+local usable = false -- Overpower usable on the target (Battle Stance)
+
+local function setCombo(v)
+    mock.player:setPower(v, { powerType = "COMBO_POINTS" })
+end
+
+@beforeEach
+local function setup()
+    usable = false
+    -- Berserker Stance: the game never says Overpower is usable there, so
+    -- only the dodge reports tell which mob it was.
+    mock.fake("GetShapeshiftForm", function() return 3 end)
+    mock.fake("GetShapeshiftFormInfo", function() return nil, nil, nil, 2458 end)
+    mock.stub(C_Spell, "IsSpellUsable", function(id)
+        if OVERPOWER[id] then return usable, false end
+        return false, false
+    end)
+    ns.Config("overpower").targetOnly = true
+    first = mock.unitOf("target")
+    second = mock.spawnUnit({ name = "Redridge Mongrel", level = 58, reaction = "hostile", distance = 4 })
+    first:showNameplate()
+    second:showNameplate()
+    mock.player:enterCombat()
+end
+
+@afterEach
+local function settle()
+    usable = false
+    setCombo(0)
+    mock.waitSeconds(2)
+    mock.player:target(first)
+    second:despawn()
+    ns.Config("overpower").targetOnly = false
+    mock.player:leaveCombat()
+end
+
+local function icon()
+    return _G["OverpowerAlertOverpowerIconFrame"]
+end
+
+local function reportDodge(unit)
+    mock.fireUnitEvent("UNIT_COMBAT", unit:token(), "DODGE", "", 0, 1)
+end
+
+local function dodge()
+    setCombo(1)
+    mock.waitFrames(3)
+end
+
+@test("the target's dodge alerts")
+local function targetDodged()
+    reportDodge(first)
+    mock.waitSeconds(0.02)
+    dodge()
+    expect(icon()).toBeShown()
+end
+
+@test("another mob's dodge doesn't alert")
+local function otherDodged()
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    dodge()
+    mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+end
+
+@test("nor when its dodge is reported after the combo point")
+local function otherDodgedLate()
+    dodge()
+    mock.waitSeconds(0.4)
+    expect(icon():IsShown()).toBe(false)
+    reportDodge(second)
+    mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+end
+
+@test("a late report of the target's dodge alerts once it comes")
+local function targetDodgedLate()
+    dodge()
+    mock.waitSeconds(0.4)
+    reportDodge(first)
+    mock.waitFrames(3)
+    expect(icon()).toBeShown()
+end
+
+@test("with no dodge reported, the target is assumed once the wait is over")
+local function noReport()
+    dodge()
+    mock.waitSeconds(1.2)
+    expect(icon()).toBeShown()
+end
+
+@test("targeting the mob that dodged alerts then")
+local function targetTheDodger()
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    dodge()
+    mock.waitSeconds(0.5)
+    expect(icon():IsShown()).toBe(false)
+    mock.player:target(second)
+    mock.waitFrames(3)
+    expect(icon()).toBeShown()
+end
+
+@test("targeting another mob hides it")
+local function targetAway()
+    reportDodge(first)
+    mock.waitSeconds(0.02)
+    dodge()
+    expect(icon()).toBeShown()
+    mock.player:target(second)
+    mock.waitSeconds(0.5)
+    expect(icon():IsShown()).toBe(false)
+end
+
+@test("in Battle Stance, Overpower being usable alerts without waiting for the report")
+local function usableOnTarget()
+    usable = true
+    dodge()
+    expect(icon()).toBeShown()
+end
+
+@test("with the option off, another mob's dodge still alerts")
+local function optionOff()
+    ns.Config("overpower").targetOnly = false
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    dodge()
+    expect(icon()).toBeShown()
+end

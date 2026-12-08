@@ -5,6 +5,8 @@ import * as mock from "wowlua:mock"
 
 config({ profile = "warrior", timeout = 60 })
 
+local _, ns = ...
+
 local VICTORY_RUSH, VICTORIOUS = 402927, 402975
 local buffUntil = 0
 
@@ -83,4 +85,59 @@ local function cast()
     mock.fireUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", VICTORY_RUSH)
     mock.waitSeconds(0.5)
     expect(icon()).never.toBeShown()
+end
+
+-- Each alert plays the sound once, so these count the plays: Victory Rush
+-- must not alert again on its own, or a long sound would seem to never end.
+local function countSounds()
+    local counts = { played = 0, stopped = 0 }
+    ns.Config("victoryrush").sound = "CUSTOM"
+    ns.Config("victoryrush").customSound = "Interface\\AddOns\\OverpowerAlert\\Sounds\\song.ogg"
+    mock.fake("PlaySoundFile", function()
+        counts.played = counts.played + 1
+        return true, 1000 + counts.played
+    end)
+    mock.fake("StopSound", function() counts.stopped = counts.stopped + 1 end)
+    return counts
+end
+
+@afterEach
+local function noSound()
+    ns.Config("victoryrush").sound = "NONE"
+end
+
+@test("a second kill in combat while it's up doesn't alert again")
+local function secondKillInCombat()
+    local counts = countSounds()
+    mock.player:enterCombat()
+    kill()
+    mock.waitSeconds(5)
+    kill()
+    mock.waitSeconds(5)
+    expect(counts.played).toBe(1)
+end
+
+@test("a refreshed buff out of combat doesn't alert again")
+local function refreshOutOfCombat()
+    local counts = countSounds()
+    kill()
+    mock.waitSeconds(5)
+    kill()
+    mock.waitSeconds(5)
+    expect(counts.played).toBe(1)
+end
+
+@test("after a cast it stays quiet until the next kill")
+local function quietAfterCast()
+    local counts = countSounds()
+    mock.player:enterCombat()
+    kill()
+    mock.waitSeconds(0.3)
+    buffUntil = 0
+    mock.player:removeAura(VICTORIOUS)
+    mock.fireUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", VICTORY_RUSH)
+    mock.fireEvent("SPELL_UPDATE_USABLE")
+    mock.waitSeconds(5)
+    expect(counts.played).toBe(1)
+    expect(counts.stopped).toBe(1)
 end

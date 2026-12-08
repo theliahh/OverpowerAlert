@@ -1,0 +1,335 @@
+-- Alert sounds last only as long as their alert: a long custom sound (a
+-- song) stops when the ability is cast or its alert ends, and a new alert
+-- replaces the last one's sound. Previews replace each other and play out.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior", timeout = 60 })
+
+local _, ns = ...
+
+local OVERPOWER, REVENGE, VICTORY_RUSH, VICTORIOUS = 11585, 25288, 402927, 402975
+local STANCES = { 2457, 71, 2458 } -- Battle, Defensive, Berserker
+local SONG = "Interface\\AddOns\\OverpowerAlert\\Sounds\\song.ogg"
+
+local stance = 2
+local buffUntil = 0
+local log = {}      -- "play:<handle>" and "stop:<handle>", in order
+local nextHandle = 0 -- never reset, so a test can't stop an earlier test's sound by number
+local base = 0      -- nextHandle when the test started: its first sound is base + 1
+local playResult = true
+
+local function played()
+    local n = 0
+    for _, entry in ipairs(log) do
+        if entry:find("^play:") then n = n + 1 end
+    end
+    return n
+end
+
+-- `n` counts this test's sounds: 1 is the first it played.
+local function wasStopped(n)
+    for _, entry in ipairs(log) do
+        if entry == "stop:" .. (base + n) then return true end
+    end
+    return false
+end
+
+-- Where "play" or "stop" of this test's sound `n` is in the log.
+local function indexOf(what, n)
+    for i, e in ipairs(log) do
+        if e == what .. ":" .. (base + n) then return i end
+    end
+    return nil
+end
+
+local function play()
+    if not playResult then return false, nil end
+    nextHandle = nextHandle + 1
+    log[#log + 1] = "play:" .. nextHandle
+    return true, nextHandle
+end
+
+@beforeEach
+local function setup()
+    stance = 2
+    buffUntil = 0
+    log = {}
+    base = nextHandle
+    playResult = true
+    mock.fake("GetShapeshiftForm", function() return stance end)
+    mock.fake("GetShapeshiftFormInfo", function(i) return nil, nil, nil, STANCES[i] end)
+    mock.fake("PlaySoundFile", function() return play() end)
+    mock.fake("PlaySound", function() return play() end)
+    mock.fake("StopSound", function(handle) log[#log + 1] = "stop:" .. tostring(handle) end)
+    mock.stub(C_UnitAuras, "GetPlayerAuraBySpellID", function(id)
+        if id ~= VICTORIOUS or GetTime() >= buffUntil then return nil end
+        if InCombatLockdown() then return nil end -- hidden in combat, as in game
+        return mock.partial({ spellId = VICTORIOUS, expirationTime = buffUntil, duration = 20 })
+    end)
+    mock.stub(C_Spell, "IsSpellUsable", function(id)
+        if id == VICTORY_RUSH then return GetTime() < buffUntil, false end
+        return false, false
+    end)
+    for _, key in ipairs({ "overpower", "revenge", "victoryrush" }) do
+        ns.Config(key).sound = "CUSTOM"
+        ns.Config(key).customSound = SONG
+    end
+end
+
+@afterEach
+local function settle()
+    if buffUntil > GetTime() then mock.player:removeAura(VICTORIOUS) end
+    buffUntil = 0
+    mock.fireEvent("SPELL_UPDATE_USABLE")
+    mock.player:setPower(0, { powerType = "COMBO_POINTS" })
+    ns.SetCombatOnly(false)
+    mock.waitSeconds(21)
+    if InCombatLockdown() then mock.player:leaveCombat() end
+    mock.waitFrames(2)
+    ns.Config("overpower").sound = "cdm:316723"
+    for _, key in ipairs({ "revenge", "victoryrush" }) do ns.Config(key).sound = "NONE" end
+end
+
+local function kill()
+    buffUntil = GetTime() + 20
+    mock.player:applyAura({ spellId = VICTORIOUS, name = "Victorious", duration = 20 })
+    mock.fireEvent("SPELL_UPDATE_USABLE")
+    mock.waitFrames(2)
+end
+
+local function cast(spellID)
+    if spellID == VICTORY_RUSH then
+        buffUntil = 0
+        mock.player:removeAura(VICTORIOUS)
+    end
+    mock.fireUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", spellID)
+    mock.waitFrames(2)
+end
+
+local function block()
+    mock.fireUnitEvent("UNIT_COMBAT", "player", "BLOCK", "", 100, 1)
+    mock.waitFrames(2)
+end
+
+local function setCombo(v)
+    mock.player:setPower(v, { powerType = "COMBO_POINTS" })
+    mock.waitFrames(3)
+end
+
+@test("casting Victory Rush stops its song")
+local function castStops()
+    mock.player:enterCombat()
+    kill()
+    mock.waitSeconds(0.3)
+    expect(played()).toBe(1)
+    mock.waitSeconds(2)
+    expect(wasStopped(1)).toBe(false)
+    cast(VICTORY_RUSH)
+    mock.waitSeconds(0.3)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("Revenge's sound stops when its opening runs out, not before")
+local function expiryStops()
+    mock.player:enterCombat()
+    block()
+    expect(played()).toBe(1)
+    mock.waitSeconds(4.5)
+    expect(wasStopped(1)).toBe(false)
+    mock.waitSeconds(0.7)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("Overpower's sound stops when its combo point runs out")
+local function overpowerExpiry()
+    stance = 1
+    mock.player:enterCombat()
+    setCombo(1)
+    expect(played()).toBe(1)
+    mock.waitSeconds(4)
+    expect(wasStopped(1)).toBe(false)
+    setCombo(0)
+    mock.waitSeconds(0.3)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("a quick Overpower cast lets the sound play 2 s, then stops it while the combo point still reads")
+local function overpowerCast()
+    stance = 1
+    mock.player:enterCombat()
+    setCombo(1)
+    expect(played()).toBe(1)
+    cast(OVERPOWER)
+    mock.waitSeconds(1.5)
+    expect(wasStopped(1)).toBe(false)
+    mock.waitSeconds(0.6)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("leaving combat with combat-only on stops the sound")
+local function combatOnlyStops()
+    ns.SetCombatOnly(true)
+    mock.player:enterCombat()
+    block()
+    expect(played()).toBe(1)
+    mock.waitSeconds(2)
+    mock.player:leaveCombat()
+    mock.waitSeconds(0.3)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("a short sound cast at once still plays 2 s, and a new alert in that time replaces it at once")
+local function minimumPlay()
+    mock.player:enterCombat()
+    block()
+    cast(REVENGE)
+    mock.waitSeconds(1.5)
+    expect(wasStopped(1)).toBe(false)
+    mock.waitSeconds(0.6)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("a new alert while the last sound finishes its 2 s stops that sound first")
+local function replaceWhileEnding()
+    -- Victory Rush: a cast, then the next kill straight after the short
+    -- grace that follows a cast, still inside the first sound's 2 s.
+    mock.player:enterCombat()
+    kill()
+    cast(VICTORY_RUSH)
+    mock.waitSeconds(1.1)
+    expect(wasStopped(1)).toBe(false)
+    kill()
+    expect(played()).toBe(2)
+    expect(indexOf("stop", 1) < indexOf("play", 2)).toBe(true)
+    mock.waitSeconds(3)
+    expect(wasStopped(2)).toBe(false)
+end
+
+@test("kill, cast, kill: one song at a time")
+local function killCastKill()
+    mock.player:enterCombat()
+    kill()
+    mock.waitSeconds(0.3)
+    cast(VICTORY_RUSH)
+    mock.waitSeconds(10)
+    kill()
+    mock.waitSeconds(0.3)
+    expect(played()).toBe(2)
+    expect(wasStopped(1)).toBe(true)
+    expect(wasStopped(2)).toBe(false)
+end
+
+@test("a new alert before the watcher ticks stops the old sound before playing")
+local function sameFrameReplace()
+    -- With "only in combat" on, leaving combat hides the alert and coming
+    -- back while the opening is still up alerts again, here in one frame.
+    ns.SetCombatOnly(true)
+    mock.player:enterCombat()
+    block()
+    expect(played()).toBe(1)
+    mock.player:leaveCombat()
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(played()).toBe(2)
+    expect(indexOf("stop", 1) < indexOf("play", 2)).toBe(true)
+    mock.waitSeconds(0.5)
+    expect(wasStopped(2)).toBe(false)
+end
+
+@test("a built-in sound kit is stopped the same way")
+local function soundKit()
+    ns.Config("revenge").sound = "cdm:316723"
+    mock.player:enterCombat()
+    block()
+    expect(played()).toBe(1)
+    mock.waitSeconds(6)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("casting Revenge leaves Victory Rush's song playing")
+local function independent()
+    mock.player:enterCombat()
+    kill()
+    mock.waitSeconds(0.3)
+    block()
+    expect(played()).toBe(2)
+    cast(REVENGE)
+    mock.waitSeconds(2.1)
+    expect(wasStopped(2)).toBe(true)
+    expect(wasStopped(1)).toBe(false)
+end
+
+@test("no sound means nothing to stop")
+local function noSound()
+    ns.Config("revenge").sound = "NONE"
+    mock.player:enterCombat()
+    block()
+    cast(REVENGE)
+    mock.waitSeconds(6)
+    expect(#log).toBe(0)
+    expect(mock.errors()).toEqual({})
+end
+
+@test("a sound the game won't play leaves nothing to stop")
+local function willNotPlay()
+    playResult = false
+    mock.player:enterCombat()
+    block()
+    cast(REVENGE)
+    mock.waitSeconds(6)
+    expect(#log).toBe(0)
+    expect(mock.errors()).toEqual({})
+end
+
+@test("without StopSound, alerts and casts raise no error")
+local function noStopSound()
+    mock.fake("StopSound", nil)
+    mock.player:enterCombat()
+    block()
+    cast(REVENGE)
+    mock.waitSeconds(6)
+    expect(played()).toBe(1)
+    expect(mock.errors()).toEqual({})
+end
+
+@test("with the glow probe on, a cast still stops the sound")
+local function glowProbe()
+    ns.ToggleGlowProbe()
+    mock.player:enterCombat()
+    block()
+    cast(REVENGE)
+    mock.waitSeconds(2.1)
+    ns.ToggleGlowProbe()
+    expect(played()).toBe(1)
+    expect(wasStopped(1)).toBe(true)
+end
+
+@test("pressing Test twice plays only the second, to its end")
+local function testTwice()
+    ns.PlayAlertSound("victoryrush")
+    ns.PlayAlertSound("victoryrush")
+    expect(played()).toBe(2)
+    expect(indexOf("stop", 1) < indexOf("play", 2)).toBe(true)
+    mock.waitSeconds(21)
+    expect(wasStopped(2)).toBe(false)
+end
+
+@test("/opa test plays past the icon fading")
+local function slashTest()
+    mock.slash("/opa test victoryrush")
+    expect(played()).toBe(1)
+    mock.waitSeconds(3)
+    expect(wasStopped(1)).toBe(false)
+end
+
+@test("a preview and a real alert don't stop each other")
+local function previewAndAlert()
+    mock.player:enterCombat()
+    ns.PlayAlertSound("victoryrush")
+    kill()
+    mock.waitSeconds(0.3)
+    expect(played()).toBe(2)
+    expect(wasStopped(1)).toBe(false)
+    expect(wasStopped(2)).toBe(false)
+end

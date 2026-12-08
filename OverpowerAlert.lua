@@ -319,36 +319,125 @@ function ns.GetSoundLabel(key)
     return cdmLabels[key] or key or "?"
 end
 
--- Plays an ability's alert sound, or `key` instead when given (menu previews).
-function ns.PlayAlertSound(abilityKey, key)
-    local cfg = ns.Config(abilityKey)
-    key = key or cfg.sound
-    local channel = cfg.channel or "Master"
+-- A sound plays to its end on its own, so a long one (a song picked as a
+-- custom sound) would outlast its alert. Each ability keeps the handle of its
+-- alert's sound and stops it once the alert ends, but never before it has
+-- played SOUND_MIN_PLAY seconds: a quick cast still lets a short warning like
+-- the Warhorn finish. Previews share one slot: each replaces the last and
+-- plays out.
+local SOUND_FADE_MS = 250
+local SOUND_MIN_PLAY = 2
+local alertSounds = {} -- [abilityKey] = { handle, startedAt } of its alert's sound
+local endingSounds = {} -- [abilityKey] = a sound whose alert ended, stopping once it has played SOUND_MIN_PLAY
+local previewSound -- handle of the last preview
+local soundWatcher -- ticker running while any alert sound is held
 
+local function StopHandle(handle)
+    if handle and StopSound then StopSound(handle, SOUND_FADE_MS) end
+end
+
+-- Plays a sound setting. Returns the sound's handle, if the game gives one.
+local function PlayKey(key, cfg, channel)
     local kitID = tonumber(key:match("^cdm:(%d+)$"))
     local smName = key:match("^sm:(.+)")
     if kitID then
-        PlaySound(kitID, channel, true)
+        local _, handle = PlaySound(kitID, channel, true)
+        return handle
     elseif smName then
         local value = LSM and LSM:Fetch("sound", smName, true)
         -- LSM sounds are a file path/FileDataID, or occasionally a SoundKit ID.
         if type(value) == "string" then
-            PlaySoundFile(value, channel)
+            local _, handle = PlaySoundFile(value, channel)
+            return handle
         elseif type(value) == "number" and value > 1 then
-            if not PlaySoundFile(value, channel) then PlaySound(value, channel, true) end
+            local willPlay, handle = PlaySoundFile(value, channel)
+            if not willPlay then willPlay, handle = PlaySound(value, channel, true) end
+            return handle
         end
     elseif key == "CUSTOM" then
         local custom = strtrim(cfg.customSound or "")
         if custom ~= "" then
-            PlaySoundFile(tonumber(custom) or custom, channel)
+            local _, handle = PlaySoundFile(tonumber(custom) or custom, channel)
+            return handle
         end
     end
 end
 
--- Sound, text and icon, as configured. Always plays (used by alerts and /opa test).
-function ns.PreviewAlert(abilityKey)
+-- The ability's alert ended: stop its sound, if one is still held, once it
+-- has played SOUND_MIN_PLAY seconds.
+function ns.StopAlertSound(abilityKey)
+    local sound = alertSounds[abilityKey]
+    if not sound then return end
+    alertSounds[abilityKey] = nil
+    local wait = sound.startedAt + SOUND_MIN_PLAY - GetTime()
+    if wait <= 0 then
+        StopHandle(sound.handle)
+        return
+    end
+    endingSounds[abilityKey] = sound
+    C_Timer.After(wait, function()
+        -- Unless a new alert already stopped it.
+        if endingSounds[abilityKey] == sound then
+            endingSounds[abilityKey] = nil
+            StopHandle(sound.handle)
+        end
+    end)
+end
+
+-- A new alert for the ability: whatever its last one still plays stops now,
+-- so two never play at once.
+local function StopAlertSoundNow(abilityKey)
+    for _, sounds in ipairs({ alertSounds, endingSounds }) do
+        local sound = sounds[abilityKey]
+        if sound then StopHandle(sound.handle) end
+        sounds[abilityKey] = nil
+    end
+end
+
+-- The alert ends when the ability's opening is no longer up (ns.IsActive,
+-- which also keeps the text and icon up): it ran out, or "only in combat"
+-- hid it. Checked on a timer that runs only while a sound is held.
+local function WatchSounds()
+    if soundWatcher then return end
+    soundWatcher = C_Timer.NewTicker(0.1, function()
+        for key in pairs(alertSounds) do
+            if not ns.IsActive(key) then ns.StopAlertSound(key) end
+        end
+        if not next(alertSounds) then
+            soundWatcher:Cancel()
+            soundWatcher = nil
+        end
+    end)
+end
+
+-- Plays an ability's alert sound, or `key` instead when given (menu
+-- previews). `isAlert` is set for a real alert, which stops when the alert
+-- ends; anything else is a preview.
+function ns.PlayAlertSound(abilityKey, key, isAlert)
     local cfg = ns.Config(abilityKey)
-    ns.PlayAlertSound(abilityKey)
+    key = key or cfg.sound
+    -- Never two at once: stop what this one replaces first.
+    if isAlert then
+        StopAlertSoundNow(abilityKey)
+    else
+        StopHandle(previewSound)
+        previewSound = nil
+    end
+    local handle = PlayKey(key, cfg, cfg.channel or "Master")
+    if not handle then return end
+    if isAlert then
+        alertSounds[abilityKey] = { handle = handle, startedAt = GetTime() }
+        WatchSounds()
+    else
+        previewSound = handle
+    end
+end
+
+-- Sound, text and icon, as configured. Always plays (used by alerts and /opa
+-- test). `isAlert` is set for a real alert (see ns.PlayAlertSound).
+function ns.PreviewAlert(abilityKey, isAlert)
+    local cfg = ns.Config(abilityKey)
+    ns.PlayAlertSound(abilityKey, nil, isAlert)
     if cfg.showText and ns.ShowText then ns.ShowText(abilityKey) end
     if cfg.showIcon and ns.ShowIcon then ns.ShowIcon(abilityKey) end
 end
@@ -1226,7 +1315,7 @@ local function MaybeAlert(abilityKey)
     -- the opening is still up alerts then.
     if not ns.AlertsAllowed() then return end
     st.alerted = true
-    ns.PreviewAlert(abilityKey)
+    ns.PreviewAlert(abilityKey, true)
 end
 
 -- A real trigger (block, dodge or parry for Revenge; a new combo point for
@@ -1725,6 +1814,10 @@ local function OnSpellCast(spellID)
     -- it turning usable again means another kill.
     state[key].consumedUntil = GetTime() + (key == "victoryrush" and 1 or ns.Duration(key))
     if ns.HideAlert then ns.HideAlert(key) end
+    -- Its sound goes with the icon, once it has had its minimum play time.
+    -- (Overpower stays "active" while its combo point still reads, so the
+    -- watcher alone could lag behind the cast.)
+    ns.StopAlertSound(key)
 end
 
 -- Whether the ability's opening is up, in any stance. Keeps the text and icon
@@ -2154,9 +2247,9 @@ do
 
     -- Log the addon's own alerts too, to line them up with the glow.
     local realAlert
-    local function LoggedAlert(abilityKey)
+    local function LoggedAlert(abilityKey, ...)
         if probe then Out("ALERT " .. ns.ABILITY_BY_KEY[abilityKey].name) end
-        return realAlert(abilityKey)
+        return realAlert(abilityKey, ...)
     end
 
     function ns.ToggleGlowProbe()

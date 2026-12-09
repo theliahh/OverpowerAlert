@@ -47,6 +47,9 @@ There's also a tab for each ability, and every setting below is set separately f
 - **Enable:** turn that ability's alert on or off.
 - **Alert in:** the stances to alert in (see above).
 - **Alert even while on cooldown** (off by default): alerts as soon as the opening is up, even if the ability is on cooldown. Until it's ready, the icon is greyed out with a cooldown swipe and no glow.
+- **Only alert when your target dodged** (Overpower only, off by default): ignores openings from dodges by mobs other than your target, such as Rend, Cleave or Sweeping Strikes hitting another mob. Overpower only works on the mob that dodged, so the alert follows your target:
+  - Targeting the mob that dodged while the opening is still up alerts then. Targeting away from it hides the alert, and targeting it again alerts again.
+  - The game sometimes reports which mob dodged up to about half a second late. In Battle Stance the alert still comes at once, because the game says whether Overpower is usable on your target. In other stances it waits for that report, up to a second, before alerting. With no report at all, your target is assumed.
 - **Alert sound:** pick from:
   - **None:** no sound.
   - **Cooldown Manager sounds:** the 67 sounds Blizzard's Cooldown Manager offers for its alerts, in the same categories (Animals, Devices, Impacts, Instruments, Warcraft II, Warcraft III). Its "Short" category is left out because none of its sounds play on Forever. The default is Warhorn for Overpower. Revenge, Victory Rush and Execute have no sound by default.
@@ -55,7 +58,7 @@ There's also a tab for each ability, and every setting below is set separately f
 
   Choosing a sound plays it, so you can try several in a row.
 - **Sound channel:** Master, Sound Effects, Dialog, Ambience or Music.
-- **On-screen text:** show or hide "OVERPOWER!" or "REVENGE!", and set its size. Type your own text in the **Text** box to show instead (up to 40 letters; press Enter to preview it). Leave it empty for the default.
+- **On-screen text** (off by default): show or hide "OVERPOWER!" or "REVENGE!", and set its size. Type your own text in the **Text** box to show instead (up to 40 letters; press Enter to preview it). Leave it empty for the default.
 - **Spell icon** (on by default): pops up the ability's icon. Set its size with the slider, or type it into the box beside it (10 to 200 pixels; 64 by default) and pick a glow: Proc Glow, Action Button Glow, Pixel Glow, Autocast Shine or None.
 - **Tint blue when short on rage** (off by default): the icon turns blue, like an action button, while you don't have enough rage to cast the ability. The game only reports this in a stance the ability can be cast in (Battle Stance for Overpower, Defensive for Revenge), so in other stances the icon stays its normal colour.
 - **Rage threshold** (off by default): tick **Change the icon's look while your rage is below a threshold**, then set the threshold (1 to 100 rage; 30 to start). While the icon is up and your rage is below it, the icon changes look, in any stance. Once your rage reaches it, the icon looks normal again. For example, set Execute to 30 to see when you have rage for a big Execute. A threshold set in an earlier version comes in ticked, with its number kept.
@@ -88,7 +91,7 @@ Middle-click a reminder (press the scroll wheel) to dismiss it. It stays hidden 
 
 **Icon positions** at the top of the tab works like the one on the General tab, with a group of its own, apart from the proc icons. **Separate** keeps each reminder at its own spot. **Grouped** puts the reminders that are up side by side from one spot, in the grow direction and spacing you pick; **Unlock Icons** (or any reminder's **Unlock Icon**) moves the whole group. The group can't be moved in combat, because it holds the Weapon Enhancement button.
 
-Tick **Hide reminders in rested areas** to hide every reminder while you're resting, such as in an inn or a city. They come back when you leave. Previews and unlocked icons still show.
+Tick **Hide reminders in rested areas** to hide every reminder while you're resting, such as in an inn or a city. They come back when you leave. Tick **Hide reminders outside instances** to show them only inside a dungeon, raid, battleground or arena. Previews and unlocked icons still show either way.
 
 - **Battle Shout:** shows the Battle Shout icon greyed out while the buff is missing. With 30 seconds or less left it shows in full colour and glows, in the glow style you pick. Otherwise it shows in full colour, or is hidden if you tick **Hide while Battle Shout is active**. Any rank counts, cast by you or another warrior. It only shows once you know Battle Shout. While the buff is up, the icon counts down the time left, with its own **Countdown position** and size (as for the abilities' countdown above).
 - **Weapon Enhancement:** out of combat, when a main-hand or off-hand weapon has no temporary enchant and you carry a stone that fits it, shows that stone. Click it to put the stone on that weapon, main hand first.

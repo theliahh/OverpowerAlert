@@ -272,7 +272,14 @@ local function BuildAbilityPage(content, ability)
         local onCooldown = CreateCheckbox(content, L.SHOW_ON_COOLDOWN:format(ability.name),
             abilityKey, "showOnCooldown", stanceHint, -8)
         onCooldown:SetPoint("TOPLEFT", stanceHint, "BOTTOMLEFT", -4, -8)
-        soundLabel:SetPoint("TOPLEFT", onCooldown, "BOTTOMLEFT", 4, -16)
+        local last = onCooldown
+        -- Overpower only: other abilities don't know which mob they're for.
+        if abilityKey == "overpower" then
+            local targetOnly = CreateCheckbox(content, L.TARGET_ONLY, abilityKey, "targetOnly", onCooldown, 0)
+            targetOnly:HookScript("OnClick", function() ns.Check() end)
+            last = targetOnly
+        end
+        soundLabel:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -16)
     end
 
     ---------------------------------------------------------------------------
@@ -864,8 +871,10 @@ local function BuildExtrasPage(content)
     -- Applies to every reminder.
     local hideRested = Checkbox(content, L.HIDE_IN_RESTED, ns.ExtrasConfig, "hideRested")
     hideRested:SetPoint("TOPLEFT", groupHint, "BOTTOMLEFT", -4, -10)
-    local divider = Divider(content, hideRested, 12)
-    divider:SetPoint("TOPLEFT", hideRested, "BOTTOMLEFT", 4, -12)
+    local hideOutside = Checkbox(content, L.HIDE_OUTSIDE_INSTANCES, ns.ExtrasConfig, "hideOutsideInstances")
+    hideOutside:SetPoint("TOPLEFT", hideRested, "BOTTOMLEFT", 0, 0)
+    local divider = Divider(content, hideOutside, 12)
+    divider:SetPoint("TOPLEFT", hideOutside, "BOTTOMLEFT", 4, -12)
 
     -- One reminder: heading, description, on/off, then (in a group that hides
     -- while it's off) `s.build`'s extra controls, the icon size, and the

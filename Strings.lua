@@ -151,6 +151,7 @@ L.ENABLE_ALERT = "Enable %s alert"             -- %s: ability name
 L.ALERT_IN = "Alert in:"
 L.STANCE_HINT = "Alerts once per opening, the first moment you're in a ticked stance while it's up."
 L.SHOW_ON_COOLDOWN = "Alert even while %s is on cooldown (the icon shows greyed out with the cooldown)" -- %s: ability name
+L.TARGET_ONLY = "Only alert when your target dodged (ignore dodges by other mobs)"
 
 --------------------------------------------------------------------------------
 -- Options: sound
@@ -301,6 +302,7 @@ L.EXTRAS_GROUP_HINT = "Grouped: the reminder icons that are up sit next to each 
     "Unlock, then drag the highlighted box to move them all. Right-click it to lock.\n" ..
     "Each reminder's Unlock Icon and Reset Position buttons then move the group too. Sizes are still set per reminder."
 L.HIDE_IN_RESTED = "Hide reminders in rested areas (inns and cities)"
+L.HIDE_OUTSIDE_INSTANCES = "Hide reminders outside instances (dungeons, raids, battlegrounds)"
 L.MOVE_EXTRAS_GROUP_HINT ="Reminders: drag to move, right-click to lock"
 L.BATTLE_SHOUT_DESCRIPTION = "Shows the Battle Shout icon greyed out while the buff is missing, and glowing when 30 seconds or " ..
     "less are left. In combat, where the game hides your buffs, it follows your own shouts."

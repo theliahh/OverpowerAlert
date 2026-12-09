@@ -48,7 +48,6 @@ ns.ABILITIES = {
         defaults = {
             -- Just the icon: no sound or text unless the player turns them on.
             sound = "NONE",
-            showText = false,
             -- Castable in any stance (confirmed in game); the ticks are there so
             -- players can limit the alert to the stances they want.
             stances = { battle = true, defensive = true, berserker = true },
@@ -69,7 +68,6 @@ ns.ABILITIES = {
             -- Off until the player turns it on, and then just the icon.
             enabled = false,
             sound = "NONE",
-            showText = false,
             stances = { battle = true, defensive = false, berserker = true },
             textY = 360, iconX = 240, iconY = 100,
         },
@@ -102,7 +100,7 @@ local function Defaults(ability)
         customSound = "",
         channel = "Master",
         stances = stances,
-        showText = ability.defaults.showText ~= false,
+        showText = false,          -- off until the player turns it on
         customText = "",           -- shown instead of the ability's text; empty = the default
         textSize = 36,
         textPos = nil, -- { point, relPoint, x, y }; nil = default spot
@@ -123,6 +121,7 @@ local function Defaults(ability)
         barGlow = false,           -- glow the ability's action bar buttons
         barGlowStyle = "proc",
         showOnCooldown = false,    -- alert even while the ability is on cooldown
+        targetOnly = false,        -- Overpower only: alert only while the mob that dodged is the target
         tintNoRage = false,        -- tint the icon blue while short on rage
         rageEnabled = false,       -- change the icon's look below rageThreshold
         rageThreshold = 30,        -- 1 to 100 rage
@@ -320,36 +319,125 @@ function ns.GetSoundLabel(key)
     return cdmLabels[key] or key or "?"
 end
 
--- Plays an ability's alert sound, or `key` instead when given (menu previews).
-function ns.PlayAlertSound(abilityKey, key)
-    local cfg = ns.Config(abilityKey)
-    key = key or cfg.sound
-    local channel = cfg.channel or "Master"
+-- A sound plays to its end on its own, so a long one (a song picked as a
+-- custom sound) would outlast its alert. Each ability keeps the handle of its
+-- alert's sound and stops it once the alert ends, but never before it has
+-- played SOUND_MIN_PLAY seconds: a quick cast still lets a short warning like
+-- the Warhorn finish. Previews share one slot: each replaces the last and
+-- plays out.
+local SOUND_FADE_MS = 250
+local SOUND_MIN_PLAY = 2
+local alertSounds = {} -- [abilityKey] = { handle, startedAt } of its alert's sound
+local endingSounds = {} -- [abilityKey] = a sound whose alert ended, stopping once it has played SOUND_MIN_PLAY
+local previewSound -- handle of the last preview
+local soundWatcher -- ticker running while any alert sound is held
 
+local function StopHandle(handle)
+    if handle and StopSound then StopSound(handle, SOUND_FADE_MS) end
+end
+
+-- Plays a sound setting. Returns the sound's handle, if the game gives one.
+local function PlayKey(key, cfg, channel)
     local kitID = tonumber(key:match("^cdm:(%d+)$"))
     local smName = key:match("^sm:(.+)")
     if kitID then
-        PlaySound(kitID, channel, true)
+        local _, handle = PlaySound(kitID, channel, true)
+        return handle
     elseif smName then
         local value = LSM and LSM:Fetch("sound", smName, true)
         -- LSM sounds are a file path/FileDataID, or occasionally a SoundKit ID.
         if type(value) == "string" then
-            PlaySoundFile(value, channel)
+            local _, handle = PlaySoundFile(value, channel)
+            return handle
         elseif type(value) == "number" and value > 1 then
-            if not PlaySoundFile(value, channel) then PlaySound(value, channel, true) end
+            local willPlay, handle = PlaySoundFile(value, channel)
+            if not willPlay then willPlay, handle = PlaySound(value, channel, true) end
+            return handle
         end
     elseif key == "CUSTOM" then
         local custom = strtrim(cfg.customSound or "")
         if custom ~= "" then
-            PlaySoundFile(tonumber(custom) or custom, channel)
+            local _, handle = PlaySoundFile(tonumber(custom) or custom, channel)
+            return handle
         end
     end
 end
 
--- Sound, text and icon, as configured. Always plays (used by alerts and /opa test).
-function ns.PreviewAlert(abilityKey)
+-- The ability's alert ended: stop its sound, if one is still held, once it
+-- has played SOUND_MIN_PLAY seconds.
+function ns.StopAlertSound(abilityKey)
+    local sound = alertSounds[abilityKey]
+    if not sound then return end
+    alertSounds[abilityKey] = nil
+    local wait = sound.startedAt + SOUND_MIN_PLAY - GetTime()
+    if wait <= 0 then
+        StopHandle(sound.handle)
+        return
+    end
+    endingSounds[abilityKey] = sound
+    C_Timer.After(wait, function()
+        -- Unless a new alert already stopped it.
+        if endingSounds[abilityKey] == sound then
+            endingSounds[abilityKey] = nil
+            StopHandle(sound.handle)
+        end
+    end)
+end
+
+-- A new alert for the ability: whatever its last one still plays stops now,
+-- so two never play at once.
+local function StopAlertSoundNow(abilityKey)
+    for _, sounds in ipairs({ alertSounds, endingSounds }) do
+        local sound = sounds[abilityKey]
+        if sound then StopHandle(sound.handle) end
+        sounds[abilityKey] = nil
+    end
+end
+
+-- The alert ends when the ability's opening is no longer up (ns.IsActive,
+-- which also keeps the text and icon up): it ran out, or "only in combat"
+-- hid it. Checked on a timer that runs only while a sound is held.
+local function WatchSounds()
+    if soundWatcher then return end
+    soundWatcher = C_Timer.NewTicker(0.1, function()
+        for key in pairs(alertSounds) do
+            if not ns.IsActive(key) then ns.StopAlertSound(key) end
+        end
+        if not next(alertSounds) then
+            soundWatcher:Cancel()
+            soundWatcher = nil
+        end
+    end)
+end
+
+-- Plays an ability's alert sound, or `key` instead when given (menu
+-- previews). `isAlert` is set for a real alert, which stops when the alert
+-- ends; anything else is a preview.
+function ns.PlayAlertSound(abilityKey, key, isAlert)
     local cfg = ns.Config(abilityKey)
-    ns.PlayAlertSound(abilityKey)
+    key = key or cfg.sound
+    -- Never two at once: stop what this one replaces first.
+    if isAlert then
+        StopAlertSoundNow(abilityKey)
+    else
+        StopHandle(previewSound)
+        previewSound = nil
+    end
+    local handle = PlayKey(key, cfg, cfg.channel or "Master")
+    if not handle then return end
+    if isAlert then
+        alertSounds[abilityKey] = { handle = handle, startedAt = GetTime() }
+        WatchSounds()
+    else
+        previewSound = handle
+    end
+end
+
+-- Sound, text and icon, as configured. Always plays (used by alerts and /opa
+-- test). `isAlert` is set for a real alert (see ns.PlayAlertSound).
+function ns.PreviewAlert(abilityKey, isAlert)
+    local cfg = ns.Config(abilityKey)
+    ns.PlayAlertSound(abilityKey, nil, isAlert)
     if cfg.showText and ns.ShowText then ns.ShowText(abilityKey) end
     if cfg.showIcon and ns.ShowIcon then ns.ShowIcon(abilityKey) end
 end
@@ -404,6 +492,7 @@ local EXTRAS_DEFAULTS = {
     groupGrow = "RIGHT",
     groupSpacing = 6,
     hideRested = false, -- every reminder hides in a rested area (inn, city)
+    hideOutsideInstances = false, -- every reminder hides outside dungeons, raids, battlegrounds, arenas
 }
 
 -- The Extras tab's reminders and their defaults (positions aside). Both start
@@ -458,6 +547,7 @@ local function NormalizeExtras(extras)
     if not ns.GROUP_GROW[extras.groupGrow] then extras.groupGrow = EXTRAS_DEFAULTS.groupGrow end
     extras.groupSpacing = Clamp(extras.groupSpacing, -500, 500, EXTRAS_DEFAULTS.groupSpacing)
     extras.hideRested = extras.hideRested == true
+    extras.hideOutsideInstances = extras.hideOutsideInstances == true
     return extras
 end
 
@@ -1200,6 +1290,14 @@ function ns.AlertsAllowed()
     return inCombat or not ns.General().combatOnly
 end
 
+local OverpowerOnTarget -- with the Overpower code below
+
+-- Overpower with "only my target" on: the opening counts only while the mob
+-- that dodged is the target.
+local function OffTarget(abilityKey)
+    return abilityKey == "overpower" and ns.Config(abilityKey).targetOnly and OverpowerOnTarget() ~= true
+end
+
 -- Alert for the current opening if it hasn't been yet and everything allows
 -- it. Called whenever something relevant changes, and on a timer in combat.
 local function MaybeAlert(abilityKey)
@@ -1207,6 +1305,9 @@ local function MaybeAlert(abilityKey)
     if st.alerted or not st.spellID or not cfg.enabled or not InOpening(abilityKey) then return end
     local stance = ns.CurrentStance()
     if not (stance and cfg.stances[stance]) then return end
+    -- Not the target's opening, or not known yet: wait. Targeting the mob
+    -- that dodged alerts then.
+    if OffTarget(abilityKey) then return end
     -- On cooldown: wait for it, unless the player wants the alert anyway (the
     -- icon then shows greyed out with the cooldown swipe).
     if not cfg.showOnCooldown and OnCooldown(abilityKey) then return end
@@ -1214,7 +1315,7 @@ local function MaybeAlert(abilityKey)
     -- the opening is still up alerts then.
     if not ns.AlertsAllowed() then return end
     st.alerted = true
-    ns.PreviewAlert(abilityKey)
+    ns.PreviewAlert(abilityKey, true)
 end
 
 -- A real trigger (block, dodge or parry for Revenge; a new combo point for
@@ -1260,8 +1361,21 @@ end
 local CheckVictorious, CheckExecute -- with the Victory Rush and Execute code below
 local lastStance -- the stance at the previous Check
 
+-- "Only my target": the player turned away from the mob that dodged, so its
+-- alert goes. Targeting that mob again alerts again, while the opening lasts.
+-- Not while it can't be told yet (a new dodge just came): the alert stays
+-- until the dodge report says it's another mob's.
+local function CheckOverpowerTarget()
+    local st = state.overpower
+    if st.alerted and ns.Config("overpower").targetOnly and OverpowerOnTarget() == false then
+        st.alerted = false
+        if ns.HideAlert then ns.HideAlert("overpower") end
+    end
+end
+
 local function Check()
     CheckVictorious()
+    CheckOverpowerTarget()
     local stance = ns.CurrentStance()
     CheckExecute(stance)
     for _, ability in ipairs(ns.ABILITIES) do
@@ -1317,11 +1431,16 @@ end
 --   * Until a dodge is matched, the target is the best guess.
 -- Its nameplate is remembered so the icon can stay on it, and its GUID (when
 -- readable) finds the nameplate again if it goes off screen and comes back.
-local dodger = { known = false, plate = nil, guid = nil }
+-- `matched`: a dodge report named the mob (otherwise it's the target guess).
+-- `wasTarget`, `targetEpoch`: it was the target then, and which target that
+-- was (targetEpoch counts target changes), for when neither its GUID nor its
+-- nameplate can be compared with the target's.
+local dodger = { known = false, plate = nil, guid = nil, matched = false, wasTarget = false, targetEpoch = 0 }
 local DODGE_BEFORE, DODGE_AFTER = 0.5, 1.0 -- how far a dodge can be from its combo point
 local comboGainedAt = -math.huge
 local dodgerIsTarget = false -- matched to a dodge by the target: settled
 local recentDodges = {} -- { time, plate, guid, isTarget }, the last DODGE_BEFORE seconds
+local targetEpoch = 0
 
 local function PlateFor(unit)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
@@ -1338,12 +1457,14 @@ end
 
 local function ForgetDodger()
     dodger.known, dodger.plate, dodger.guid = false, nil, nil
+    dodger.matched, dodger.wasTarget = false, false
     dodgerIsTarget = false
     comboGainedAt = -math.huge
 end
 
 local function UseDodge(dodge)
     dodger.known, dodger.plate, dodger.guid = true, dodge.plate, dodge.guid
+    dodger.matched, dodger.wasTarget, dodger.targetEpoch = true, dodge.isTarget, targetEpoch
     dodgerIsTarget = dodge.isTarget
 end
 
@@ -1358,6 +1479,7 @@ local function RememberDodger()
         dodger.known = true
         dodger.plate = PlateFor("target")
         dodger.guid = UnitGUIDIfReadable("target")
+        dodger.wasTarget, dodger.targetEpoch = true, targetEpoch
     end
     local match
     for _, dodge in ipairs(recentDodges) do
@@ -1366,6 +1488,25 @@ local function RememberDodger()
         end
     end
     if match then UseDodge(match) end
+    -- "Only my target" waits for the dodge report up to DODGE_AFTER; out of
+    -- combat there's no ticker to look again once that's over.
+    C_Timer.After(DODGE_AFTER + 0.05, function() MaybeAlert("overpower") end)
+end
+
+-- Whether the Overpower opening is on the target: true or false, or nil
+-- while it can't be told yet (just after the combo point, before the dodge
+-- report that names the mob).
+function OverpowerOnTarget()
+    -- In Battle Stance the game says outright: Overpower is only usable on
+    -- the mob that dodged.
+    if ns.IsUsable("overpower") then return true end
+    if not dodger.matched and GetTime() - comboGainedAt <= DODGE_AFTER then return nil end
+    if not dodger.known then return false end
+    local guid = UnitGUIDIfReadable("target")
+    if dodger.guid and guid then return dodger.guid == guid end
+    local plate = PlateFor("target")
+    if dodger.plate and plate then return dodger.plate == plate end
+    return dodger.wasTarget and dodger.targetEpoch == targetEpoch
 end
 
 -- A mob dodged (any nameplate, or the target).
@@ -1380,7 +1521,10 @@ local function OnMobDodge(unit)
     while recentDodges[1] and now - recentDodges[1].time > DODGE_BEFORE do table.remove(recentDodges, 1) end
     recentDodges[#recentDodges + 1] = dodge
     -- The dodge that goes with a combo point just gained.
-    if now - comboGainedAt <= DODGE_AFTER and not dodgerIsTarget then UseDodge(dodge) end
+    if now - comboGainedAt <= DODGE_AFTER and not dodgerIsTarget then
+        UseDodge(dodge)
+        MaybeAlert("overpower") -- "only my target" was waiting for it
+    end
 end
 
 -- Nameplates are reused for other mobs, so drop ours when its mob loses it,
@@ -1645,6 +1789,7 @@ end
 
 -- A new target starts over: its health has nothing to do with the last one's.
 local function OnTargetChanged()
+    targetEpoch = targetEpoch + 1
     if executeUp then
         executeUp = false
         EndOpening("execute")
@@ -1669,12 +1814,22 @@ local function OnSpellCast(spellID)
     -- it turning usable again means another kill.
     state[key].consumedUntil = GetTime() + (key == "victoryrush" and 1 or ns.Duration(key))
     if ns.HideAlert then ns.HideAlert(key) end
+    -- Its sound goes with the icon, once it has had its minimum play time.
+    -- (Overpower stays "active" while its combo point still reads, so the
+    -- watcher alone could lag behind the cast.)
+    ns.StopAlertSound(key)
 end
 
 -- Whether the ability's opening is up, in any stance. Keeps the text and icon
 -- up while this is true.
 function ns.IsActive(abilityKey)
     if not ns.AlertsAllowed() then return false end
+    if abilityKey == "overpower" and ns.Config(abilityKey).targetOnly then
+        -- Another mob's opening: nothing to show or glow. Not known yet:
+        -- whatever is showing stays.
+        local onTarget = OverpowerOnTarget()
+        if onTarget == false or (onTarget == nil and not state.overpower.alerted) then return false end
+    end
     if InOpening(abilityKey) then return true end
     -- Victory Rush's opening runs to the buff's own end time.
     if abilityKey == "victoryrush" then return false end
@@ -1841,6 +1996,10 @@ SLASH_OVERPOWERALERT1 = "/opa"
 SLASH_OVERPOWERALERT2 = "/overpoweralert"
 SlashCmdList.OVERPOWERALERT = function(msg)
     local cmd, arg = strlower(strtrim(msg or "")):match("^(%S*)%s*(.-)$")
+    if cmd == "shoutprobe" and ns.ToggleShoutProbe then -- TEMPORARY, see the probe in Extras.lua
+        ns.ToggleShoutProbe(arg)
+        return
+    end
     local abilityKey = ABILITY_ALIASES[arg]
     if arg ~= "" and not abilityKey then
         Print(L.UNKNOWN_ABILITY:format(arg))
@@ -2088,9 +2247,9 @@ do
 
     -- Log the addon's own alerts too, to line them up with the glow.
     local realAlert
-    local function LoggedAlert(abilityKey)
+    local function LoggedAlert(abilityKey, ...)
         if probe then Out("ALERT " .. ns.ABILITY_BY_KEY[abilityKey].name) end
-        return realAlert(abilityKey)
+        return realAlert(abilityKey, ...)
     end
 
     function ns.ToggleGlowProbe()

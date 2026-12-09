@@ -1290,7 +1290,28 @@ function ns.AlertsAllowed()
     return inCombat or not ns.General().combatOnly
 end
 
-local OverpowerOnTarget -- with the Overpower code below
+local OverpowerOnTarget, OverpowerMobDead -- with the Overpower code below
+
+-- Overpower's combo point can outlast the opening it came with: seen with
+-- Bloodthrill procs, the point stayed up 5 s after Overpower stopped being
+-- usable in Battle Stance, the target alive; and after a kill it stays for
+-- the rest of its time. When the game is seen to close the opening (below),
+-- the point still reading 1 no longer keeps it up. Cleared when it changes.
+local comboPoints = 0 -- last readable value
+local comboStale = false
+-- Overpower stops being usable when the player targets another mob, and the
+-- game can take a moment to say so: a drop this soon after a target change
+-- isn't the opening closing.
+local TARGET_SETTLE = 0.5
+local targetChangedAt = -math.huge
+
+-- The game closed the Overpower opening: hide it as a cast would.
+local function CloseOverpower()
+    comboStale = true
+    EndOpening("overpower")
+    if ns.HideAlert then ns.HideAlert("overpower") end
+    ns.StopAlertSound("overpower")
+end
 
 -- Overpower with "only my target" on: the opening counts only while the mob
 -- that dodged is the target.
@@ -1308,6 +1329,9 @@ local function MaybeAlert(abilityKey)
     -- Not the target's opening, or not known yet: wait. Targeting the mob
     -- that dodged alerts then.
     if OffTarget(abilityKey) then return end
+    -- Its mob is dead: nothing to cast it on (its cooldown ending after a
+    -- kill used to alert on the corpse).
+    if abilityKey == "overpower" and OverpowerMobDead() then return end
     -- On cooldown: wait for it, unless the player wants the alert anyway (the
     -- icon then shows greyed out with the cooldown swipe).
     if not cfg.showOnCooldown and OnCooldown(abilityKey) then return end
@@ -1349,6 +1373,9 @@ local function OnBecameUsable(abilityKey)
         -- When Overpower's combo point can be read, it's the real signal:
         -- usable without one is a stale update (e.g. the target dying).
         if abilityKey == "overpower" and ReadComboPoints() == 0 then return end
+        -- Overpower flickers usable as its mob dies (seen in game, with
+        -- SPELL_ACTIVE combat text): not a new opening.
+        if abilityKey == "overpower" and OverpowerMobDead() then return end
         -- Likewise the Victorious buff, when the aura can be read.
         if abilityKey == "victoryrush" and ReadVictorious() == false then return end
         st.alerted = false
@@ -1376,6 +1403,10 @@ end
 local function Check()
     CheckVictorious()
     CheckOverpowerTarget()
+    -- The mob the Overpower opening is for died.
+    if (InOpening("overpower") or (comboPoints > 0 and not comboStale)) and OverpowerMobDead() then
+        CloseOverpower()
+    end
     local stance = ns.CurrentStance()
     CheckExecute(stance)
     for _, ability in ipairs(ns.ABILITIES) do
@@ -1394,6 +1425,14 @@ local function Check()
             -- a second before our timer (started from the late UNIT_COMBAT)
             -- runs out.
             EndOpening(key)
+        elseif not usable and st.wasUsable and key == "overpower"
+            and stance == "battle" and lastStance == "battle"
+            and GetTime() - targetChangedAt > TARGET_SETTLE
+            and (InOpening(key) or (comboPoints > 0 and not comboStale)) then
+            -- Overpower stopped being usable in Battle Stance, on the same
+            -- target: the game closed the opening, though the combo point
+            -- can stay up for seconds more (Bloodthrill procs, a kill).
+            CloseOverpower()
         end
         st.wasUsable = usable
         -- Stance changes, cooldowns ending, settings changes.
@@ -1409,7 +1448,6 @@ ns.Check = Check
 -- instead (UNIT_COMBAT reports the dodge about half a second after the point).
 local COMBO_POINTS = (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4
 local PAIR_WINDOW = 1.0
-local comboPoints = 0 -- last readable value
 local lastHiddenComboChange, lastTargetDodge = -math.huge, -math.huge
 
 function ReadComboPoints()
@@ -1493,6 +1531,16 @@ local function RememberDodger()
     C_Timer.After(DODGE_AFTER + 0.05, function() MaybeAlert("overpower") end)
 end
 
+-- Whether the target is the mob that dodged, by its GUID, its nameplate, or
+-- failing those, whether it was the target then and still is.
+local function DodgerIsTarget()
+    local guid = UnitGUIDIfReadable("target")
+    if dodger.guid and guid then return dodger.guid == guid end
+    local plate = PlateFor("target")
+    if dodger.plate and plate then return dodger.plate == plate end
+    return dodger.wasTarget and dodger.targetEpoch == targetEpoch
+end
+
 -- Whether the Overpower opening is on the target: true or false, or nil
 -- while it can't be told yet (just after the combo point, before the dodge
 -- report that names the mob).
@@ -1502,11 +1550,19 @@ function OverpowerOnTarget()
     if ns.IsUsable("overpower") then return true end
     if not dodger.matched and GetTime() - comboGainedAt <= DODGE_AFTER then return nil end
     if not dodger.known then return false end
-    local guid = UnitGUIDIfReadable("target")
-    if dodger.guid and guid then return dodger.guid == guid end
-    local plate = PlateFor("target")
-    if dodger.plate and plate then return dodger.plate == plate end
-    return dodger.wasTarget and dodger.targetEpoch == targetEpoch
+    return DodgerIsTarget()
+end
+
+local function UnitDead(unit)
+    local ok, dead = pcall(UnitIsDeadOrGhost, unit)
+    return ok and Readable(dead) and dead == true
+end
+
+-- Whether the mob the Overpower opening is for is the target and dead.
+-- Readable in combat (verified in game). Not known which mob: the target.
+function OverpowerMobDead()
+    if not UnitDead("target") then return false end
+    return not dodger.known or DodgerIsTarget()
 end
 
 -- A mob dodged (any nameplate, or the target).
@@ -1530,7 +1586,14 @@ end
 -- Nameplates are reused for other mobs, so drop ours when its mob loses it,
 -- and pick it up again if the mob gets a new one.
 local function OnNameplateRemoved(unit)
-    if dodger.plate and PlateFor(unit) == dodger.plate then dodger.plate = nil end
+    if dodger.plate and PlateFor(unit) == dodger.plate then
+        dodger.plate = nil
+        -- It died (a kill can clear the target, so the target check above
+        -- can't see it): the opening went with it.
+        if UnitDead(unit) and (InOpening("overpower") or (comboPoints > 0 and not comboStale)) then
+            CloseOverpower()
+        end
+    end
 end
 
 local function OnNameplateAdded(unit)
@@ -1549,6 +1612,7 @@ end
 
 local function OnComboPointsChanged()
     local v = ReadComboPoints()
+    comboStale = false -- a new point, or none: either way not the old one
     if v then
         -- Each dodge adds a point (seen going 1 -> 2) and restarts the
         -- 5 seconds, so any increase is a new trigger.
@@ -1790,6 +1854,7 @@ end
 -- A new target starts over: its health has nothing to do with the last one's.
 local function OnTargetChanged()
     targetEpoch = targetEpoch + 1
+    targetChangedAt = GetTime()
     if executeUp then
         executeUp = false
         EndOpening("execute")
@@ -1833,7 +1898,7 @@ function ns.IsActive(abilityKey)
     if InOpening(abilityKey) then return true end
     -- Victory Rush's opening runs to the buff's own end time.
     if abilityKey == "victoryrush" then return false end
-    return abilityKey == "overpower" and comboPoints > 0
+    return abilityKey == "overpower" and comboPoints > 0 and not comboStale
 end
 
 -- Seconds left in the current opening, or nil if there isn't one. Drives
@@ -2031,6 +2096,8 @@ SlashCmdList.OVERPOWERALERT = function(msg)
         ns.ToggleProbe()
     elseif cmd == "glowprobe" then -- TEMPORARY, see the glow probe below
         ns.ToggleGlowProbe()
+    elseif cmd == "btprobe" then -- TEMPORARY, see the Bloodthrill probe below
+        ns.ToggleBloodthrillProbe()
     elseif ns.OpenOptions then
         ns.OpenOptions()
     end
@@ -2279,6 +2346,227 @@ do
         realAlert = ns.PreviewAlert
         ns.PreviewAlert = LoggedAlert
         print("|cff33ccffOPA glow|r probe on (/opa glowprobe again to stop)")
+        Poll()
+    end
+end
+
+--------------------------------------------------------------------------------
+-- TEMPORARY probe (/opa btprobe): what a Bloodthrill proc (talent 1289682,
+-- "Proc Trigger Spell" -> Overpower 1282733) looks like to an addon. Its
+-- tooltip: main hand hits on a target with your Rend have a 15% chance to
+-- "allow an activation of Overpower". Does that window come as the same
+-- combo point a dodge gives (then the addon already alerts in every stance),
+-- only as Overpower turning usable (Battle Stance only), or as something
+-- else (a cast, an aura, combat text)? Logs:
+--   CAST      every spell the player casts (a proc'd Overpower may show here)
+--   AURA+/-   buffs gained or lost (a hidden proc aura may still show)
+--   COMBO     the Overpower combo point
+--   POWEREVT  every combo point update, changed or not (a refresh?)
+--   TARGET    whether the target exists and is dead, and if that's readable
+--   USABLE    the player's Overpower and 1282733, when it changes
+--   CD        the same two spells' cooldowns, when they change
+--   OVERLAY   proc glow state of both; GLOW+/- the glow events
+--   FCT       floating combat text events (Bloodthrill has "FCT on cast")
+--   DODGE     the target or a nameplate dodging
+--   ALERT     this addon alerting
+-- Remove once answered.
+--------------------------------------------------------------------------------
+
+do
+    local BLOODTHRILL, BT_OVERPOWER = 1289682, 1282733
+    local probe, t0
+    local last = {}
+
+    local function Show(v)
+        if issecretvalue and issecretvalue(v) then return "<secret>" end
+        return tostring(v)
+    end
+
+    local function Out(text)
+        print(string.format("|cffcc3333OPA bt|r %.2f %s", GetTime() - t0, text))
+    end
+
+    local function SpellLabel(id)
+        if issecretvalue and issecretvalue(id) then return "<secret>" end
+        local ok, name = pcall(C_Spell.GetSpellName, id)
+        local tag = ""
+        if id == BLOODTHRILL then
+            tag = " = BLOODTHRILL"
+        elseif id == BT_OVERPOWER then
+            tag = " = BT OVERPOWER"
+        else
+            for _, aid in ipairs(ns.ABILITY_BY_KEY.overpower.ids) do
+                if aid == id then tag = " = player Overpower" end
+            end
+        end
+        return string.format("%s (%s)%s", tostring(id), ok and Show(name) or "?", tag)
+    end
+
+    local function Changed(key, value, text)
+        if last[key] ~= value then
+            last[key] = value
+            Out(text)
+        end
+    end
+
+    local function Usable(id)
+        local ok, usable, noPower = pcall(C_Spell.IsSpellUsable, id)
+        return ok and (Show(usable) .. "/" .. Show(noPower)) or "err"
+    end
+
+    local function Cooldown(id)
+        local ok, info = pcall(C_Spell.GetSpellCooldown, id)
+        if not ok or not info then return "none" end
+        return string.format("active=%s gcd=%s dur=%s",
+            Show(info.isActive), Show(info.isOnGCD), Show(info.duration))
+    end
+
+    local function Overlayed(id)
+        local ISO = C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed
+        if not ISO then return "n/a" end
+        local ok, lit = pcall(ISO, id)
+        return ok and Show(lit) or "err"
+    end
+
+    local function HasAura(id)
+        if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return "n/a" end
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+        if not ok then return "err" end
+        return aura and "yes" or "no"
+    end
+
+    local function Poll()
+        local okc, combo = pcall(UnitPower, "player", 4)
+        Changed("combo", okc and Show(combo) or "err", "COMBO " .. (okc and Show(combo) or "err"))
+        local ids = { { "OP", ns.GetSpellID("overpower") }, { "BT-OP", BT_OVERPOWER } }
+        for _, pair in ipairs(ids) do
+            local label, id = pair[1], pair[2]
+            if id then
+                local u = Usable(id)
+                Changed(label .. "u", u, string.format("USABLE %s %d = %s", label, id, u))
+                local c = Cooldown(id)
+                Changed(label .. "c", c, string.format("CD %s %s", label, c))
+                local o = Overlayed(id)
+                Changed(label .. "o", o, string.format("OVERLAY %s = %s", label, o))
+            end
+        end
+        for _, id in ipairs({ BLOODTHRILL, BT_OVERPOWER }) do
+            local a = HasAura(id)
+            Changed("aura" .. id, a, string.format("HASAURA %s = %s", SpellLabel(id), a))
+        end
+        -- Whether the target's death can be read in combat.
+        local oke, exists = pcall(UnitExists, "target")
+        local okd, dead = pcall(UnitIsDeadOrGhost, "target")
+        local t = string.format("exists=%s dead=%s", oke and Show(exists) or "err", okd and Show(dead) or "err")
+        Changed("target", t, "TARGET " .. t)
+        local active = ns.IsActive("overpower") and "yes" or "no"
+        Changed("active", active, "OPENING (addon) " .. active)
+    end
+
+    local function AuraText(aura)
+        local ok, id, name = pcall(function() return aura.spellId, aura.name end)
+        if not ok then return "err" end
+        return string.format("%s name=%s", SpellLabel(id), Show(name))
+    end
+
+    local function OnEvent(_, event, ...)
+        if event == "UNIT_SPELLCAST_SUCCEEDED" then
+            local _, _, spellID = ...
+            Out("CAST " .. SpellLabel(spellID))
+        elseif event == "UNIT_AURA" then
+            local _, info = ...
+            -- In combat the payload's fields are secret: skip them.
+            local function Plain(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+            if info and Plain(info.isFullUpdate) and not info.isFullUpdate then
+                if Plain(info.addedAuras) then
+                    for _, aura in ipairs(info.addedAuras) do Out("AURA+ " .. AuraText(aura)) end
+                end
+                if Plain(info.removedAuraInstanceIDs) then
+                    for _, inst in ipairs(info.removedAuraInstanceIDs) do Out("AURA- inst=" .. Show(inst)) end
+                end
+            end
+        elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+            local spellID = ...
+            Out((event:sub(-4) == "SHOW" and "GLOW+ " or "GLOW- ") .. SpellLabel(spellID))
+        elseif event == "COMBAT_TEXT_UPDATE" then
+            local kind = ...
+            local detail = ""
+            if C_CombatText and C_CombatText.GetCurrentEventInfo then
+                local ok, a, b = pcall(C_CombatText.GetCurrentEventInfo)
+                if ok then detail = " info=" .. Show(a) .. "," .. Show(b) end
+            end
+            Out("FCT " .. Show(kind) .. detail)
+        elseif event == "UNIT_POWER_UPDATE" then
+            -- Every combo point update, even one that doesn't change the
+            -- value: a proc refreshing the window would show up here.
+            local _, powerType = ...
+            if powerType == "COMBO_POINTS" then
+                local ok, v = pcall(UnitPower, "player", 4)
+                Out("POWEREVT combo=" .. (ok and Show(v) or "err"))
+            end
+        elseif event == "UNIT_COMBAT" then
+            local unit, action = ...
+            if unit == "player" then return end
+            local a = Show(action)
+            if a == "DODGE" or a == "<secret>" then
+                Out(string.format("DODGE unit=%s action=%s", Show(unit), a))
+            end
+        end
+        Poll()
+    end
+
+    -- Log the addon's own alerts too.
+    local realAlert
+    local function LoggedAlert(abilityKey, ...)
+        if probe then Out("ALERT " .. ns.ABILITY_BY_KEY[abilityKey].name) end
+        return realAlert(abilityKey, ...)
+    end
+
+    local function Describe(id)
+        local okKnown, known = pcall(IsPlayerSpell, id)
+        local okDesc, desc = pcall(C_Spell.GetSpellDescription, id)
+        Out(string.format("%s known=%s", SpellLabel(id), okKnown and Show(known) or "err"))
+        Out("  desc: " .. (okDesc and Show(desc) or "err"))
+    end
+
+    function ns.ToggleBloodthrillProbe()
+        if probe then
+            probe:UnregisterAllEvents()
+            probe:SetScript("OnUpdate", nil)
+            probe = nil
+            if ns.PreviewAlert == LoggedAlert then ns.PreviewAlert = realAlert end
+            print("|cffcc3333OPA bt|r probe off")
+            return
+        end
+        t0 = GetTime()
+        wipe(last)
+        probe = CreateFrame("Frame")
+        probe:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+        probe:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+        probe:RegisterEvent("COMBAT_TEXT_UPDATE")
+        probe:RegisterEvent("UNIT_COMBAT") -- every unit, nameplates included
+        pcall(probe.RegisterUnitEvent, probe, "UNIT_SPELLCAST_SUCCEEDED", "player")
+        pcall(probe.RegisterUnitEvent, probe, "UNIT_AURA", "player")
+        pcall(probe.RegisterUnitEvent, probe, "UNIT_POWER_UPDATE", "player")
+        probe:SetScript("OnEvent", OnEvent)
+        local elapsed = 0
+        probe:SetScript("OnUpdate", function(_, dt)
+            elapsed = elapsed + dt
+            if elapsed < 0.1 then return end
+            elapsed = 0
+            Poll()
+        end)
+        realAlert = ns.PreviewAlert
+        ns.PreviewAlert = LoggedAlert
+        print("|cffcc3333OPA bt|r probe on (/opa btprobe again to stop)")
+        Describe(BLOODTHRILL)
+        Describe(BT_OVERPOWER)
+        -- Descriptions can be empty until the spell data loads.
+        C_Timer.After(1.0, function()
+            if not probe then return end
+            Describe(BLOODTHRILL)
+            Describe(BT_OVERPOWER)
+        end)
         Poll()
     end
 end

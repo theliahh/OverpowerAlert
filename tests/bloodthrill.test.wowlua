@@ -1,0 +1,142 @@
+-- Overpower's combo point can outlast its opening (seen in game with
+-- Bloodthrill procs): in Battle Stance the game saying Overpower is no longer
+-- usable on the same target closes it, and so does its mob dying.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+
+local OVERPOWER = { [11585] = true, [11584] = true, [7887] = true, [7384] = true }
+local STANCES = { 2457, 71, 2458 } -- Battle, Defensive, Berserker
+local stance = 1
+local usable = false
+local dead = false
+local first, second
+
+local function setCombo(v)
+    mock.player:setPower(v, { powerType = "COMBO_POINTS" })
+end
+
+local function setUsable(v)
+    usable = v
+    mock.fireEvent("SPELL_UPDATE_USABLE")
+    mock.waitFrames(2)
+end
+
+@beforeEach
+local function setup()
+    stance, usable, dead = 1, false, false
+    mock.fake("GetShapeshiftForm", function() return stance end)
+    mock.fake("GetShapeshiftFormInfo", function(i) return nil, nil, nil, STANCES[i] end)
+    mock.stub(C_Spell, "IsSpellUsable", function(id)
+        if OVERPOWER[id] then return usable, false end
+        return false, false
+    end)
+    mock.fake("UnitIsDeadOrGhost", function(unit)
+        return dead and unit == "target"
+    end)
+    first = mock.unitOf("target")
+    second = mock.spawnUnit({ name = "Redridge Mongrel", level = 58, reaction = "hostile", distance = 4 })
+    mock.player:enterCombat()
+end
+
+@afterEach
+local function settle()
+    usable, dead = false, false
+    setCombo(0)
+    mock.fireEvent("SPELL_UPDATE_USABLE")
+    mock.waitSeconds(6)
+    mock.player:target(first)
+    second:despawn()
+    mock.player:leaveCombat()
+    mock.waitFrames(2)
+end
+
+local function icon()
+    return _G["OverpowerAlertOverpowerIconFrame"]
+end
+
+local function countAlerts()
+    local count = 0
+    local real = ns.PreviewAlert
+    ns.PreviewAlert = function(key, ...)
+        if key == "overpower" then count = count + 1 end
+        return real(key, ...)
+    end
+    return function()
+        ns.PreviewAlert = real
+        return count
+    end
+end
+
+-- A proc (or a dodge): the combo point, and Overpower usable in Battle Stance.
+local function proc()
+    setCombo(1)
+    setUsable(true)
+end
+
+@test("in Battle Stance, Overpower no longer usable closes it though the point stays")
+local function usableEnds()
+    proc()
+    expect(icon()).toBeShown()
+    mock.waitSeconds(3)
+    setUsable(false)
+    mock.waitSeconds(1)
+    expect(icon():IsShown()).toBe(false)
+    expect(ns.IsActive("overpower")).toBe(false)
+end
+
+@test("changing target in Battle Stance doesn't close it")
+local function targetChange()
+    proc()
+    mock.player:target(second)
+    usable = false -- Overpower only works on the mob it's for
+    mock.waitSeconds(0.2) -- the game catching up after the target change
+    mock.fireEvent("SPELL_UPDATE_USABLE")
+    mock.waitFrames(2)
+    expect(ns.IsActive("overpower")).toBe(true)
+end
+
+@test("in Berserker Stance the point still keeps it up (the game can't say)")
+local function berserker()
+    stance = 3
+    setCombo(1)
+    mock.waitSeconds(6)
+    expect(ns.IsActive("overpower")).toBe(true)
+end
+
+@test("its mob dying closes it")
+local function mobDies()
+    proc()
+    dead = true
+    usable = false
+    mock.fireUnitEvent("UNIT_HEALTH", "target")
+    mock.waitFrames(3)
+    expect(ns.IsActive("overpower")).toBe(false)
+end
+
+@test("Overpower flickering usable as the mob dies doesn't alert")
+local function deathFlicker()
+    proc()
+    local alerts = countAlerts()
+    mock.waitSeconds(5.5) -- the timed opening is over; the point is still up
+    dead = true
+    setUsable(false)
+    setUsable(true)
+    mock.waitSeconds(0.3)
+    expect(alerts()).toBe(0)
+end
+
+@test("a new point after one was closed counts again")
+local function nextProc()
+    proc()
+    setUsable(false)
+    setCombo(0)
+    mock.waitSeconds(1)
+    local alerts = countAlerts()
+    proc()
+    expect(alerts()).toBe(1)
+    expect(icon()).toBeShown()
+end

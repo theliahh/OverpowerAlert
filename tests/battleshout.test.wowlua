@@ -1,6 +1,6 @@
 -- Battle Shout reminder (Extras tab): grey while the buff is missing, glowing
--- with 30 seconds or less left. In combat the game hides the player's auras,
--- so there the icon follows the player's own Battle Shout casts.
+-- with 30 seconds or less left. In combat and in PvP matches the game hides the
+-- player's auras, so there the icon follows the player's own Battle Shout casts.
 import test, beforeEach, afterEach, expect, config from "wowlua:test"
 import * as mock from "wowlua:mock"
 
@@ -15,10 +15,21 @@ for _, id in ipairs(RANKS) do IS_RANK[id] = true end
 local known = true
 local buff = { untilTime = 0, duration = 120, source = "player", spellId = 25289 }
 local realIsPlayerSpell = IsPlayerSpell
+local permanence = nil -- Permanence rank; nil: the talent can't be read
+local match = false    -- in a PvP match: auras hidden in and out of combat
 
 @beforeEach
 local function setup()
     known = true
+    permanence, match = nil, false
+    mock.stub(C_Traits, "GetConfigIDByTreeID", function(tree)
+        return permanence and tree == 1189 and 77 or nil
+    end)
+    mock.stub(C_Traits, "GetNodeInfo", function(configID, node)
+        if configID ~= 77 or node ~= 110316 then return mock.partial({ ID = 0, activeRank = 0 }) end
+        return mock.partial({ ID = node, activeRank = permanence })
+    end)
+    mock.stub(C_Secrets, "ShouldAurasBeSecret", function() return match or InCombatLockdown() end)
     buff.untilTime, buff.duration, buff.source, buff.spellId = 0, 120, "player", 25289
     mock.fake("IsPlayerSpell", function(id)
         if IS_RANK[id] then return known and id == 25289 end
@@ -26,7 +37,7 @@ local function setup()
     end)
     mock.stub(C_UnitAuras, "GetPlayerAuraBySpellID", function(id)
         if id ~= buff.spellId or GetTime() >= buff.untilTime then return nil end
-        if InCombatLockdown() then return nil end -- hidden in combat, as seen in game
+        if match or InCombatLockdown() then return nil end -- hidden in combat, as seen in game
         return mock.partial({
             spellId = id, expirationTime = buff.untilTime,
             duration = buff.duration, sourceUnit = buff.source,
@@ -35,6 +46,7 @@ local function setup()
     mock.fireEvent("SPELLS_CHANGED")
     -- The reminder keeps what it last read; tell it the buff is gone.
     mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    ns.CharData().shout = nil -- no duration read yet
     ns.BattleShoutConfig().enabled = true
     ns.ApplyExtras()
     mock.waitFrames(2)
@@ -176,8 +188,8 @@ local function countdownInCombat()
     mock.waitFrames(2)
     expect(timeLeft()).toBe(nil)
     shout()
-    expect(timeLeft()).toBe("2:00")
-    mock.waitSeconds(60.5)
+    expect(timeLeft()).toBe("3:00")
+    mock.waitSeconds(120.5)
     expect(timeLeft()).toBe("60")
 end
 
@@ -219,14 +231,14 @@ local function inCombat()
     expect(glowing()).toBe(true)
 end
 
-@test("in combat with nothing read yet, an own cast starts a 120 s timer")
+@test("in combat with nothing read yet, an own cast starts a 180 s timer")
 local function castFirst()
     mock.player:enterCombat()
     mock.waitFrames(2)
     expect(grey()).toBe(true)
     shout()
     expect(grey()).toBe(false)
-    mock.waitSeconds(89)
+    mock.waitSeconds(149)
     expect(glowing()).toBe(false)
     mock.waitSeconds(2)
     expect(glowing()).toBe(true)
@@ -238,7 +250,7 @@ end
 local function correctsAfterCombat()
     mock.player:enterCombat()
     mock.waitFrames(2)
-    shout() -- thinks 120 s
+    shout() -- thinks 180 s
     buff.untilTime = 0 -- but the buff is gone (cancelled, or never landed)
     mock.waitSeconds(5)
     expect(grey()).toBe(false)
@@ -257,6 +269,63 @@ local function learnsDuration()
     expect(glowing()).toBe(false)
     mock.waitSeconds(2)
     expect(glowing()).toBe(true)
+end
+
+-- Permanence is at `rank` from now on; a shout cast after this has its duration.
+local function setPermanence(rank)
+    permanence = rank
+    mock.fireEvent("TRAIT_CONFIG_UPDATED", 77)
+    mock.waitSeconds(5)
+end
+
+-- Seconds from an own cast to the glow, plus the 30 it starts at.
+local function castLasts(seconds)
+    shout()
+    mock.waitSeconds(seconds - 31)
+    expect(glowing()).toBe(false)
+    mock.waitSeconds(2)
+    expect(glowing()).toBe(true)
+end
+
+@test("in a PvP match, with nothing read yet, Permanence sets the length of an own cast")
+local function permanenceInMatch()
+    match = true
+    permanence = 2
+    castLasts(360)
+    permanence = 1
+    castLasts(270)
+    permanence = 0
+    castLasts(180)
+end
+
+@test("the duration read is saved, and used while Permanence can't be read")
+local function savedDuration()
+    setBuff(360, 360, "player")
+    expect(ns.CharData().shout.duration).toBe(360)
+    match = true
+    castLasts(360)
+end
+
+@test("a saved duration gives way once Permanence has changed")
+local function savedGoesStale()
+    setPermanence(2)
+    setBuff(360, 360, "player")
+    expect(ns.CharData().shout.duration).toBe(360)
+    mock.waitSeconds(5)
+    setPermanence(0)
+    -- The shout from before the change still reads as 360 s: not learned.
+    mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    expect(ns.CharData().shout.permanence).toBe(2)
+    match = true
+    castLasts(180)
+end
+
+@test("a duration read at the current Permanence rank beats the worked out one")
+local function readBeatsWorkedOut()
+    setPermanence(1)
+    setBuff(300, 300, "player")
+    match = true
+    castLasts(300)
 end
 
 @test("another warrior's longer shout doesn't change the timer for the player's own casts")

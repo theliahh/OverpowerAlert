@@ -450,7 +450,8 @@ end
 --   chars["Name - Realm"]   { profile, perSpec, specProfile = { [1], [2] } }:
 --                           the profile each character uses, or with perSpec
 --                           on, the one each talent set uses. Keyed by the
---                           name alone where the game has no realm (Forever)
+--                           name alone where the game has no realm (Forever).
+--                           `shout` holds its Battle Shout duration (Extras.lua)
 --   legacyPerSpec           the old talent-set option's mapping, handed to each
 --                           character on its first load after the upgrade
 --   dbVersion               2 once upgraded
@@ -758,6 +759,11 @@ local function Entry()
     unsavedEntry = nil
     charEntry = FixEntry(db.chars[key])
     return charEntry
+end
+
+-- This character's saved entry, for what belongs to no profile.
+function ns.CharData()
+    return Entry()
 end
 
 -- The profile this character should be using now.

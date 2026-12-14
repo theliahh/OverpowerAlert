@@ -344,11 +344,11 @@ end
 -- Battle Shout: grey while the buff is missing, full colour while it's up,
 -- glowing with 30 seconds or less left. Any rank and any caster counts.
 --
--- In combat the game hides the player's auras from addons, so the state is an
--- expiry time fed by two sources: a readable aura wins; otherwise the
--- player's own cast (its spell ID is readable) restarts the timer from the
--- duration last read off the player's own shout (Booming Voice lengthens it).
--- Leaving combat reads the aura again and corrects any guess.
+-- In combat, and for the whole of a PvP match, the game hides the player's
+-- auras from addons, so the state is an expiry time fed by two sources: a
+-- readable aura wins; otherwise the player's own cast (its spell ID is
+-- readable) restarts the timer from ShoutDuration(). The next readable aura
+-- corrects any guess.
 --------------------------------------------------------------------------------
 
 local BATTLE_SHOUT_RANKS = { 25289, 11551, 11550, 11549, 6192, 5242, 6673 }
@@ -356,11 +356,57 @@ local IS_BATTLE_SHOUT = {}
 for _, id in ipairs(BATTLE_SHOUT_RANKS) do IS_BATTLE_SHOUT[id] = true end
 local BATTLE_SHOUT_ICON = 132333 -- Ability_Warrior_BattleShout
 local EXPIRING = 30              -- seconds left at which it glows
-local DEFAULT_DURATION = 120     -- until a shout of the player's own is read
+local BASE_DURATION = 180        -- without Permanence
+-- The Permanence legacy talent: each of its 2 ranks adds half the duration.
+local PERMANENCE_TREE, PERMANENCE_NODE, PERMANENCE_PER_RANK = 1189, 110316, 0.5
 
 local shoutExpires = 0           -- GetTime() the buff runs out; 0: not up
-local shoutDuration = DEFAULT_DURATION
 local shoutKnown = false
+local permanence                 -- rank last read; nil: never readable
+local permanenceChanged = -math.huge -- GetTime() it was last seen to change
+
+local function ReadPermanence()
+    if not (C_Traits and C_Traits.GetConfigIDByTreeID and C_Traits.GetNodeInfo) then return nil end
+    local ok, config = pcall(C_Traits.GetConfigIDByTreeID, PERMANENCE_TREE)
+    if not ok or not Readable(config) or not config then return nil end
+    local okNode, node = pcall(C_Traits.GetNodeInfo, config, PERMANENCE_NODE)
+    if not okNode or not Readable(node) or type(node) ~= "table" then return nil end
+    -- A node the game doesn't know comes back with ID 0.
+    local id, rank = node.ID, node.activeRank
+    if not Readable(id) or id ~= PERMANENCE_NODE then return nil end
+    if not Readable(rank) or type(rank) ~= "number" then return nil end
+    return rank
+end
+
+local function RefreshPermanence()
+    local rank = ReadPermanence()
+    if rank == nil or rank == permanence then return end
+    if permanence ~= nil then permanenceChanged = GetTime() end
+    permanence = rank
+end
+
+-- The duration last read off the player's own shout, saved per character with
+-- the Permanence rank it was read at: { duration, permanence }.
+local function SavedDuration()
+    local saved = ns.CharData().shout
+    if type(saved) == "table" and type(saved.duration) == "number" and saved.duration > 0 then return saved end
+end
+
+local function LearnDuration(duration, expires)
+    RefreshPermanence()
+    -- A shout from before a talent change still has the old duration.
+    if expires - duration < permanenceChanged then return end
+    ns.CharData().shout = { duration = duration, permanence = permanence }
+end
+
+-- How long a shout cast by the player now lasts: the duration read off an
+-- earlier one, unless Permanence has changed since; then worked out from it.
+local function ShoutDuration()
+    RefreshPermanence()
+    local saved = SavedDuration()
+    if saved and (permanence == nil or saved.permanence == permanence) then return saved.duration end
+    return BASE_DURATION * (1 + PERMANENCE_PER_RANK * (permanence or 0))
+end
 
 -- Auras can't be read in combat (GetPlayerAuraBySpellID returns nothing with
 -- the buff up) or while the game says they're secret.
@@ -382,12 +428,14 @@ local function ReadBattleShout()
         if not ok or not Readable(aura) then return nil end
         if aura then
             local source, duration = aura.sourceUnit, aura.duration
-            if Readable(source) and source == "player" and type(duration) == "number"
-                and Readable(duration) and duration > 0 then
-                shoutDuration = duration
-            end
             local expires = aura.expirationTime
-            if type(expires) == "number" and Readable(expires) and expires > 0 then return expires end
+            if type(expires) == "number" and Readable(expires) and expires > 0 then
+                if Readable(source) and source == "player" and type(duration) == "number"
+                    and Readable(duration) and duration > 0 then
+                    LearnDuration(duration, expires)
+                end
+                return expires
+            end
             return math.huge -- up, with no end time to read
         end
     end
@@ -452,7 +500,7 @@ end
 
 local function OnSpellCast(spellID)
     if not Readable(spellID) or not IS_BATTLE_SHOUT[spellID] then return end
-    shoutExpires = GetTime() + shoutDuration
+    shoutExpires = GetTime() + ShoutDuration()
     icons.battleShout.dismissed = false
     CheckBattleShout() -- out of combat the real buff wins
     UpdateBattleShout()
@@ -887,6 +935,8 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "SPELLS_CHANGED" then
         RefreshShoutKnown()
         UpdateAll()
+    elseif event == "TRAIT_CONFIG_UPDATED" then
+        RefreshPermanence()
     elseif event == "PLAYER_ENTERING_WORLD" then
         local isLogin, isReload = ...
         if isLogin or isReload then trustEnchantsAt = GetTime() + SETTLE end
@@ -918,6 +968,7 @@ function ns.InitExtras()
     fighting = InCombatLockdown() and true or false
     trustEnchantsAt = GetTime() + SETTLE
     RefreshShoutKnown()
+    RefreshPermanence()
     CheckBattleShout()
 
     events:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -927,6 +978,7 @@ function ns.InitExtras()
     events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     events:RegisterEvent("BAG_UPDATE_DELAYED")
     events:RegisterEvent("PLAYER_UPDATE_RESTING")
+    pcall(events.RegisterEvent, events, "TRAIT_CONFIG_UPDATED")
     pcall(events.RegisterUnitEvent, events, "UNIT_INVENTORY_CHANGED", "player")
     pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")
     pcall(events.RegisterUnitEvent, events, "UNIT_SPELLCAST_SUCCEEDED", "player")
@@ -1233,7 +1285,7 @@ do
     Reading("reminder", function()
         local icon = icons.battleShout
         return string.format("exp=%s dur=%s shown=%s", shoutExpires == math.huge and "inf" or Show(shoutExpires),
-            Show(shoutDuration), Show(icon and icon.frame:IsShown()))
+            Show(ShoutDuration()), Show(icon and icon.frame:IsShown()))
     end)
 
     local function Poll(force)

@@ -120,7 +120,7 @@ On WoW Forever's client, addons can't read the combat log, so the addon pieces e
 - **Overpower:** a quirk carried over from the original game. An Overpower opening is tracked as a hidden combo point on your character, which appears when your target dodges your attack and lasts 5 seconds, whatever stance you're in.
 - **Rage threshold:** your rage is hidden from addons too, so it works like Execute in Defensive Stance: the game puts your rage through a curve and the result colours or fades the icon directly, without the addon ever reading it.
 - **All:** the ability turning usable in its own stance is used as a backup signal.
-- **Battle Shout reminder:** in combat the game hides your buffs from addons, so there the reminder times Battle Shout from your own casts, using the duration it last read from a shout of yours (Booming Voice makes it longer). Another warrior's shout during a fight isn't seen until combat ends, when it reads the buff again and corrects itself.
+- **Battle Shout reminder:** in combat, and for the whole of a battleground match, the game hides your buffs from addons, so there the reminder times Battle Shout from your own casts. It uses the duration it last read from a shout of yours, or works it out from your Permanence legacy talent (3 minutes, up to 6 with both points). Another warrior's shout isn't seen until the fight or match ends, when it reads the buff again and corrects itself.
 
 It picks up whichever rank you've learned.
 

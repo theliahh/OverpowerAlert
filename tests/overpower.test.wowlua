@@ -52,9 +52,23 @@ local function anchor()
     return relativeTo
 end
 
-local function dodge()
+local CLEAVE = 845
+
+local function cast(spellID)
+    mock.fireUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", spellID)
+end
+
+-- A dodged white swing: only the combo point, with no cast.
+local function swingDodged()
     setCombo(1)
     mock.waitFrames(3)
+end
+
+-- A dodged ability, which can be another mob's dodge (Cleave): its cast comes
+-- in the same frame as the combo point, as seen in game.
+local function dodge()
+    cast(CLEAVE)
+    swingDodged()
 end
 
 @test("the icon sits on the dodging mob's nameplate")
@@ -134,16 +148,56 @@ local function otherMobDodgedLate()
     expect(anchor() == plateOf(second)).toBe(true)
 end
 
-@test("another mob's dodge (someone else's attack) doesn't take it from the target that dodged")
-local function targetPreferred()
-    local plate = plateOf(first)
+@test("with several dodges just before the combo point, the latest one is the mob, target or not")
+local function latestBefore()
     reportDodge(first)
     reportDodge(second)
     dodge()
+    expect(anchor() == plateOf(second)).toBe(true)
+end
+
+@test("once a dodge report has named the mob, a later report doesn't take it")
+local function matchHolds()
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    dodge()
+    mock.waitSeconds(0.3)
+    -- Someone else's attack dodged by the target.
+    reportDodge(first)
+    mock.waitFrames(3)
+    expect(anchor() == plateOf(second)).toBe(true)
+end
+
+@test("with no report before the combo point, the first one after it is the mob")
+local function firstAfter()
+    dodge()
+    mock.waitSeconds(0.3)
+    reportDodge(second)
+    mock.waitSeconds(0.2)
+    reportDodge(first)
+    mock.waitFrames(3)
+    expect(anchor() == plateOf(second)).toBe(true)
+end
+
+@test("a white swing's dodge keeps it on the target when another mob dodges someone else")
+local function swingOnTarget()
+    mock.waitSeconds(0.6) -- past the target change in setup
+    reportDodge(second)
+    mock.waitSeconds(0.05)
+    swingDodged()
     mock.waitSeconds(0.3)
     reportDodge(second)
     mock.waitFrames(3)
-    expect(anchor() == plate).toBe(true)
+    expect(anchor() == plateOf(first)).toBe(true)
+end
+
+@test("a dodge too long before the combo point isn't matched")
+local function earlyDodgeIgnored()
+    reportDodge(second)
+    mock.waitSeconds(0.7)
+    dodge()
+    mock.waitSeconds(1.2)
+    expect(anchor() == plateOf(first)).toBe(true)
 end
 
 @test("a dodge long after the combo point doesn't move it")

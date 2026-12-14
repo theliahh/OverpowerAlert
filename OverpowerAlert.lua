@@ -1304,6 +1304,10 @@ local comboStale = false
 -- isn't the opening closing.
 local TARGET_SETTLE = 0.5
 local targetChangedAt = -math.huge
+-- Likewise after a stance switch (seen with Execute: a moment of "not
+-- usable" on switching into Battle Stance). Kept here, not with Execute, so
+-- it's tracked before Execute is learned.
+local stanceChangedAt = -math.huge
 
 -- The game closed the Overpower opening: hide it as a cast would.
 local function CloseOverpower()
@@ -1401,13 +1405,15 @@ local function CheckOverpowerTarget()
 end
 
 local function Check()
+    -- First, so "only my target" below sees a stance switch made just now.
+    local stance = ns.CurrentStance()
+    if stance ~= lastStance then stanceChangedAt = GetTime() end
     CheckVictorious()
     CheckOverpowerTarget()
     -- The mob the Overpower opening is for died.
     if (InOpening("overpower") or (comboPoints > 0 and not comboStale)) and OverpowerMobDead() then
         CloseOverpower()
     end
-    local stance = ns.CurrentStance()
     CheckExecute(stance)
     for _, ability in ipairs(ns.ABILITIES) do
         local key = ability.key
@@ -1461,22 +1467,54 @@ end
 -- target" on any other; seen in game). The game doesn't say which mob that
 -- is, so it's worked out from the dodges it reports:
 --   * UNIT_COMBAT reports each dodge on the dodging mob's own nameplate unit,
---     within a moment of the combo point (seen 0.02-0.06 s before it, and
---     0.35-0.6 s after it). The mob needn't be the target: Rend on another
+--     within a moment of the combo point (seen 0-0.11 s before it, and
+--     0.24-0.6 s after it). The mob needn't be the target: Rend on another
 --     mob, dodged, gave the point with that mob's nameplate reporting it.
---   * Other players' dodged attacks are reported the same way, so when
---     several mobs dodge around the same time, the target is preferred.
+--   * Other players' dodged attacks are reported the same way, and the target
+--     gets no preference: a report on the target is as likely to be someone
+--     else's swing as the player's. The mob is the latest dodge reported just
+--     before the point or, failing that, the first one just after it. Once a
+--     report has named it, later ones don't change it.
+--   * A white swing's own report is the late one (an ability's comes with the
+--     point), so in a crowd someone else's would be taken first. But a swing
+--     can only be dodged by the target, unless Sweeping Strikes is up: a point
+--     with no cast of the player's just before it is the target's (if the
+--     target didn't just change).
+--   * Another mob's dodge while the point is up takes the opening over, with
+--     its own 5 seconds, but the point stays at 1 and no event says so (the
+--     same mob dodging again makes it 2). All there is to go by is a dodge
+--     reported in the same frame as a cast of the player's, so a white swing
+--     doing it goes unseen.
 --   * Until a dodge is matched, the target is the best guess.
 -- Its nameplate is remembered so the icon can stay on it, and its GUID (when
 -- readable) finds the nameplate again if it goes off screen and comes back.
--- `matched`: a dodge report named the mob (otherwise it's the target guess).
+-- `matched`: a dodge report, or it being a white swing, named the mob
+-- (otherwise it's the target guess).
 -- `wasTarget`, `targetEpoch`: it was the target then, and which target that
 -- was (targetEpoch counts target changes), for when neither its GUID nor its
 -- nameplate can be compared with the target's.
 local dodger = { known = false, plate = nil, guid = nil, matched = false, wasTarget = false, targetEpoch = 0 }
-local DODGE_BEFORE, DODGE_AFTER = 0.5, 1.0 -- how far a dodge can be from its combo point
+-- How far a dodge report can be from its combo point. "Before" is kept tight:
+-- in a crowd the target is dodging someone all the time, and a stray report
+-- taken here keeps the real one, if it comes after, from being used. (Nearly
+-- always the same frame; seen up to 0.11 s.)
+local DODGE_BEFORE, DODGE_AFTER = 0.25, 1.0
+-- How long after a combo point Overpower may still read "not usable" on the
+-- mob that dodged, before the game catches up. Not measured yet (/opa
+-- dodgeprobe, "OP usable after the point"); kept under DODGE_AFTER.
+local POINT_SETTLE = 0.3
 local comboGainedAt = -math.huge
-local dodgerIsTarget = false -- matched to a dodge by the target: settled
+-- A cast this close before a combo point may be what was dodged (nearly always
+-- the same frame for Cleave).
+local CAST_BEFORE = 0.25
+local lastCastAt = -math.huge -- the player's last cast of anything but Overpower
+local OVERPOWER_IDS = {}
+for _, id in ipairs(ns.ABILITY_BY_KEY.overpower.ids) do OVERPOWER_IDS[id] = true end
+-- Sweeping Strikes: its ID differs between Classic versions (the other one is
+-- Death Wish, harmless here), so a new ID is matched by name. Longer than it
+-- lasts in any of them.
+local SWEEPING_IDS, SWEEPING_DURATION = { 12292, 12328 }, 20
+local sweepingAt = -math.huge
 local recentDodges = {} -- { time, plate, guid, isTarget }, the last DODGE_BEFORE seconds
 local targetEpoch = 0
 
@@ -1496,18 +1534,40 @@ end
 local function ForgetDodger()
     dodger.known, dodger.plate, dodger.guid = false, nil, nil
     dodger.matched, dodger.wasTarget = false, false
-    dodgerIsTarget = false
     comboGainedAt = -math.huge
 end
 
 local function UseDodge(dodge)
+    dodge.used = true -- it goes with this point, not a later one
     dodger.known, dodger.plate, dodger.guid = true, dodge.plate, dodge.guid
     dodger.matched, dodger.wasTarget, dodger.targetEpoch = true, dodge.isTarget, targetEpoch
-    dodgerIsTarget = dodge.isTarget
 end
 
--- A combo point was gained: the dodger is the mob whose dodge was just
--- reported, or the target until a dodge says otherwise.
+local function IsSweepingStrikes(spellID)
+    local getName = C_Spell and C_Spell.GetSpellName
+    local ok, name
+    if getName then ok, name = pcall(getName, spellID) end
+    for _, id in ipairs(SWEEPING_IDS) do
+        if spellID == id then return true end
+        if ok and Readable(name) and name then
+            local okID, idName = pcall(getName, id)
+            if okID and Readable(idName) and idName == name then return true end
+        end
+    end
+    return false
+end
+
+-- Any cast by the player, for telling an ability's dodge from a white swing's.
+-- Not Overpower, which can't be dodged (and leaves its point up for a moment).
+local function NoteCast(spellID)
+    if Readable(spellID) and OVERPOWER_IDS[spellID] then return end
+    lastCastAt = GetTime()
+    if Readable(spellID) and IsSweepingStrikes(spellID) then sweepingAt = lastCastAt end
+end
+
+-- A combo point was gained: the dodger is the target for a white swing, else
+-- the mob whose dodge was just reported, or the target until a dodge says
+-- otherwise.
 local function RememberDodger()
     local now = GetTime()
     ForgetDodger()
@@ -1519,11 +1579,18 @@ local function RememberDodger()
         dodger.guid = UnitGUIDIfReadable("target")
         dodger.wasTarget, dodger.targetEpoch = true, targetEpoch
     end
+    -- A white swing. Just after a target change it may have been at the last
+    -- target, so the reports decide then.
+    if dodger.known and now - lastCastAt > CAST_BEFORE and now - sweepingAt > SWEEPING_DURATION
+        and now - targetChangedAt > TARGET_SETTLE then
+        dodger.matched = true
+        return
+    end
+    -- The latest dodge reported just before the point (the list is oldest
+    -- first) that an earlier point hasn't already claimed.
     local match
     for _, dodge in ipairs(recentDodges) do
-        if now - dodge.time <= DODGE_BEFORE and (not match or dodge.isTarget or not match.isTarget) then
-            match = dodge
-        end
+        if now - dodge.time <= DODGE_BEFORE and not dodge.used then match = dodge end
     end
     if match then UseDodge(match) end
     -- "Only my target" waits for the dodge report up to DODGE_AFTER; out of
@@ -1546,9 +1613,17 @@ end
 -- report that names the mob).
 function OverpowerOnTarget()
     -- In Battle Stance the game says outright: Overpower is only usable on
-    -- the mob that dodged.
-    if ns.IsUsable("overpower") then return true end
-    if not dodger.matched and GetTime() - comboGainedAt <= DODGE_AFTER then return nil end
+    -- the mob that dodged. Its answer lags a target change, a stance switch
+    -- and a new combo point, so until then the dodge reports decide.
+    local now = GetTime()
+    local targetSettled = now - targetChangedAt > TARGET_SETTLE
+    if ns.IsUsable("overpower") then
+        if targetSettled then return true end
+    elseif targetSettled and now - stanceChangedAt > TARGET_SETTLE and ns.CurrentStance() == "battle" then
+        if now - comboGainedAt <= POINT_SETTLE then return nil end
+        return false
+    end
+    if not dodger.matched and now - comboGainedAt <= DODGE_AFTER then return nil end
     if not dodger.known then return false end
     return DodgerIsTarget()
 end
@@ -1565,6 +1640,14 @@ function OverpowerMobDead()
     return not dodger.known or DodgerIsTarget()
 end
 
+-- Whether a dodge was by the mob the opening is already on.
+local function SameMob(dodge)
+    if dodge.isTarget then return DodgerIsTarget() end
+    if dodger.guid and dodge.guid then return dodger.guid == dodge.guid end
+    if dodger.plate and dodge.plate then return dodger.plate == dodge.plate end
+    return not DodgerIsTarget()
+end
+
 -- A mob dodged (any nameplate, or the target).
 local function OnMobDodge(unit)
     local now = GetTime()
@@ -1576,10 +1659,17 @@ local function OnMobDodge(unit)
     local dodge = { time = now, plate = PlateFor(unit), guid = UnitGUIDIfReadable(unit), isTarget = isTarget }
     while recentDodges[1] and now - recentDodges[1].time > DODGE_BEFORE do table.remove(recentDodges, 1) end
     recentDodges[#recentDodges + 1] = dodge
-    -- The dodge that goes with a combo point just gained.
-    if now - comboGainedAt <= DODGE_AFTER and not dodgerIsTarget then
+    -- The dodge that goes with a combo point just gained, unless a report
+    -- already named the mob.
+    if now - comboGainedAt <= DODGE_AFTER and not dodger.matched then
         UseDodge(dodge)
         MaybeAlert("overpower") -- "only my target" was waiting for it
+    elseif comboPoints > 0 and now > comboGainedAt and now == lastCastAt and not SameMob(dodge) then
+        -- The player's ability, dodged by another mob: the opening is its now.
+        UseDodge(dodge)
+        comboGainedAt, comboStale = now, false
+        CheckOverpowerTarget()
+        OnTrigger("overpower")
     end
 end
 
@@ -2023,7 +2113,10 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if unit == "player" and powerType == "COMBO_POINTS" then OnComboPointsChanged() end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         local unit, _, spellID = ...
-        if unit == "player" then OnSpellCast(spellID) end
+        if unit == "player" then
+            NoteCast(spellID)
+            OnSpellCast(spellID)
+        end
     elseif event == "UNIT_AURA" then
         if ... == "player" then CheckVictorious() end
     elseif event == "NAME_PLATE_UNIT_ADDED" then
@@ -2063,6 +2156,10 @@ SlashCmdList.OVERPOWERALERT = function(msg)
     local cmd, arg = strlower(strtrim(msg or "")):match("^(%S*)%s*(.-)$")
     if cmd == "shoutprobe" and ns.ToggleShoutProbe then -- TEMPORARY, see the probe in Extras.lua
         ns.ToggleShoutProbe(arg)
+        return
+    end
+    if cmd == "dodgeprobe" and ns.ToggleDodgeProbe then -- TEMPORARY, see the probe in Extras.lua
+        ns.ToggleDodgeProbe()
         return
     end
     local abilityKey = ABILITY_ALIASES[arg]

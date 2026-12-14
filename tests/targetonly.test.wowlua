@@ -9,30 +9,57 @@ config({ profile = "warrior" })
 local _, ns = ...
 
 local OVERPOWER = { [11585] = true, [11584] = true, [7887] = true, [7384] = true }
+local EXECUTE = { [20662] = true, [20661] = true, [20660] = true, [20658] = true, [5308] = true }
+local STANCES = { 2457, 71, 2458 } -- Battle, Defensive, Berserker
+local BATTLE, BERSERKER = 1, 3
 local first, second
+local stance = BERSERKER
 local usable = false -- Overpower usable on the target (Battle Stance)
+local alerts = 0 -- real alerts fired
+local realPreviewAlert = ns.PreviewAlert
 
 local function setCombo(v)
     mock.player:setPower(v, { powerType = "COMBO_POINTS" })
 end
 
+local function setUsable(v)
+    usable = v
+    mock.fireEvent("SPELL_UPDATE_USABLE")
+    mock.waitFrames(2)
+end
+
+local function setStance(index)
+    stance = index
+    mock.fireEvent("UPDATE_SHAPESHIFT_FORM")
+    mock.waitFrames(2)
+end
+
 @beforeEach
 local function setup()
-    usable = false
-    -- Berserker Stance: the game never says Overpower is usable there, so
-    -- only the dodge reports tell which mob it was.
-    mock.fake("GetShapeshiftForm", function() return 3 end)
-    mock.fake("GetShapeshiftFormInfo", function() return nil, nil, nil, 2458 end)
+    usable, alerts = false, 0
+    -- Berserker Stance unless a test says otherwise: the game never says
+    -- Overpower is usable there, so only the dodge reports tell which mob it
+    -- was.
+    stance = BERSERKER
+    mock.fake("GetShapeshiftForm", function() return stance end)
+    mock.fake("GetShapeshiftFormInfo", function(i) return nil, nil, nil, STANCES[i] end)
     mock.stub(C_Spell, "IsSpellUsable", function(id)
         if OVERPOWER[id] then return usable, false end
         return false, false
     end)
+    ns.PreviewAlert = function(key, ...)
+        if key == "overpower" then alerts = alerts + 1 end
+        return realPreviewAlert(key, ...)
+    end
     ns.Config("overpower").targetOnly = true
     first = mock.unitOf("target")
     second = mock.spawnUnit({ name = "Redridge Mongrel", level = 58, reaction = "hostile", distance = 4 })
     first:showNameplate()
     second:showNameplate()
+    mock.fireEvent("UPDATE_SHAPESHIFT_FORM")
     mock.player:enterCombat()
+    -- Past the settle time after the stance and target set above.
+    mock.waitSeconds(0.6)
 end
 
 @afterEach
@@ -42,6 +69,7 @@ local function settle()
     mock.waitSeconds(2)
     mock.player:target(first)
     second:despawn()
+    ns.PreviewAlert = realPreviewAlert
     ns.Config("overpower").targetOnly = false
     mock.player:leaveCombat()
 end
@@ -54,9 +82,23 @@ local function reportDodge(unit)
     mock.fireUnitEvent("UNIT_COMBAT", unit:token(), "DODGE", "", 0, 1)
 end
 
-local function dodge()
+local CLEAVE, SWEEPING_STRIKES = 845, 12292
+
+local function cast(spellID)
+    mock.fireUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", spellID)
+end
+
+-- A dodged white swing: only the combo point, with no cast.
+local function swingDodged()
     setCombo(1)
     mock.waitFrames(3)
+end
+
+-- A dodged ability, which can be another mob's dodge (Cleave): its cast comes
+-- in the same frame as the combo point, as seen in game.
+local function dodge()
+    cast(CLEAVE)
+    swingDodged()
 end
 
 @test("the target's dodge alerts")
@@ -83,6 +125,72 @@ local function otherDodgedLate()
     expect(icon():IsShown()).toBe(false)
     reportDodge(second)
     mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+end
+
+@test("a later dodge by the target (someone else's attack) doesn't make another mob's opening the target's")
+local function otherMatchHolds()
+    reportDodge(second)
+    mock.waitSeconds(0.03)
+    dodge()
+    mock.waitSeconds(0.4)
+    reportDodge(first)
+    mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+end
+
+@test("in a crowd, someone else's dodge on the target a moment earlier doesn't take the opening")
+local function strayBeforeIgnored()
+    reportDodge(first) -- another player's swing
+    mock.waitSeconds(0.3)
+    dodge()
+    mock.waitSeconds(0.45)
+    reportDodge(second) -- the player's own, reported late
+    mock.waitSeconds(1.5)
+    expect(alerts).toBe(0)
+    expect(ns.IsActive("overpower")).toBe(false)
+end
+
+@test("with no report before the combo point, the first report after it decides")
+local function firstAfterDecides()
+    dodge()
+    mock.waitSeconds(0.3)
+    reportDodge(second)
+    mock.waitSeconds(0.2)
+    reportDodge(first)
+    mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+end
+
+@test("a white swing's dodge is the target's, whatever other mobs dodge in a crowd")
+local function swingInCrowd()
+    reportDodge(second) -- another player's swing
+    mock.waitSeconds(0.05)
+    swingDodged()
+    expect(icon()).toBeShown() -- at once: its own report comes late
+    mock.waitSeconds(0.3)
+    reportDodge(second) -- and another
+    mock.waitSeconds(0.2)
+    reportDodge(first) -- the player's own
+    mock.waitSeconds(1)
+    expect(icon()).toBeShown()
+    expect(alerts).toBe(1)
+end
+
+@test("a second combo point doesn't reuse the report the first one was matched to")
+local function reportNotReused()
+    -- The target dodges, then another mob dodges the same swing; the second
+    -- mob's report comes after its point, as seen in game.
+    reportDodge(first)
+    mock.waitSeconds(0.02)
+    dodge()
+    expect(icon()).toBeShown()
+    mock.waitSeconds(0.05) -- still within reach of the first report
+    cast(CLEAVE)
+    setCombo(2)
+    mock.waitSeconds(0.4)
+    reportDodge(second)
+    mock.waitSeconds(0.3) -- the fade
     expect(icon():IsShown()).toBe(false)
 end
 
@@ -127,9 +235,130 @@ end
 
 @test("in Battle Stance, Overpower being usable alerts without waiting for the report")
 local function usableOnTarget()
+    setStance(BATTLE)
+    mock.waitSeconds(0.6)
     usable = true
     dodge()
     expect(icon()).toBeShown()
+end
+
+@test("in Battle Stance, Overpower not usable means another mob's opening, with no report")
+local function battleNoReport()
+    setStance(BATTLE)
+    mock.waitSeconds(0.6)
+    dodge()
+    mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+    expect(alerts).toBe(0)
+end
+
+@test("in Battle Stance, Overpower not usable overrides a dodge report on the target")
+local function battleWrongMatch()
+    setStance(BATTLE)
+    mock.waitSeconds(0.6)
+    -- Someone else's attack dodged by the target, as another mob dodges the player.
+    reportDodge(first)
+    mock.waitSeconds(0.02)
+    dodge()
+    mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+    expect(alerts).toBe(0)
+end
+
+@test("Overpower turning usable just after the combo point alerts once")
+local function battleUsableLate()
+    setStance(BATTLE)
+    mock.waitSeconds(0.6)
+    dodge()
+    mock.waitSeconds(0.15)
+    setUsable(true)
+    expect(icon()).toBeShown()
+    mock.waitSeconds(1.5)
+    expect(icon()).toBeShown()
+    expect(alerts).toBe(1)
+end
+
+@test("switching into Battle Stance doesn't hide the alert while the game catches up")
+local function stanceSettle()
+    reportDodge(first)
+    mock.waitSeconds(0.02)
+    dodge()
+    expect(icon()).toBeShown()
+    mock.waitSeconds(0.5) -- past the moment right after the combo point
+    setStance(BATTLE)
+    mock.waitSeconds(0.1)
+    expect(icon()).toBeShown()
+    mock.waitSeconds(0.1)
+    setUsable(true)
+    mock.waitSeconds(0.5)
+    expect(icon()).toBeShown()
+    expect(alerts).toBe(1)
+end
+
+@test("the same before Execute is learned")
+local function stanceSettleNoExecute()
+    local realIsPlayerSpell = IsPlayerSpell
+    mock.fake("IsPlayerSpell", function(id)
+        if EXECUTE[id] then return false end
+        return realIsPlayerSpell(id)
+    end)
+    mock.fireEvent("SPELLS_CHANGED")
+    mock.waitFrames(2)
+    expect(ns.GetSpellID("execute")).toBe(nil)
+    reportDodge(first)
+    mock.waitSeconds(0.02)
+    dodge()
+    expect(icon()).toBeShown()
+    mock.waitSeconds(0.5) -- past the moment right after the combo point
+    setStance(BATTLE)
+    mock.waitSeconds(0.1)
+    expect(icon()).toBeShown()
+    mock.waitSeconds(0.1)
+    setUsable(true)
+    mock.waitSeconds(0.5)
+    expect(icon()).toBeShown()
+    expect(alerts).toBe(1)
+    mock.fake("IsPlayerSpell", realIsPlayerSpell)
+    mock.fireEvent("SPELLS_CHANGED")
+    mock.waitFrames(2)
+end
+
+@test("in Battle Stance, targeting away from the mob that dodged hides it while Overpower still reads usable")
+local function battleTargetAway()
+    setStance(BATTLE)
+    mock.player:target(second)
+    mock.waitSeconds(0.6)
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    usable = true
+    dodge()
+    expect(icon()).toBeShown()
+    mock.player:target(first) -- the game still says usable for a moment
+    mock.waitFrames(3)
+    expect(ns.IsActive("overpower")).toBe(false)
+    mock.waitSeconds(0.3) -- the fade, still inside the half second
+    expect(icon():IsShown()).toBe(false)
+    -- Back to it while the game still says not usable.
+    usable = false
+    mock.waitSeconds(0.1)
+    mock.player:target(second)
+    mock.waitFrames(3)
+    expect(icon()).toBeShown()
+end
+
+@test("in Battle Stance, once settled on another mob, it stays hidden")
+local function battleSettledAway()
+    setStance(BATTLE)
+    mock.waitSeconds(0.6)
+    reportDodge(first)
+    mock.waitSeconds(0.02)
+    usable = true
+    dodge()
+    expect(icon()).toBeShown()
+    usable = false
+    mock.player:target(second)
+    mock.waitSeconds(1)
+    expect(icon():IsShown()).toBe(false)
 end
 
 @test("with the option off, another mob's dodge still alerts")
@@ -139,4 +368,99 @@ local function optionOff()
     mock.waitSeconds(0.02)
     dodge()
     expect(icon()).toBeShown()
+end
+
+-- Another mob dodging while the point is up takes the opening over. The game
+-- sends no combo point event for it, only the dodge report with the cast.
+local function cleaveDodgedBy(unit)
+    cast(CLEAVE)
+    reportDodge(unit)
+    mock.waitFrames(3)
+end
+
+@test("another mob dodging an ability takes the opening off the target")
+local function opensElsewhere()
+    reportDodge(first)
+    dodge()
+    expect(icon()).toBeShown()
+    mock.waitSeconds(2)
+    cleaveDodgedBy(second)
+    expect(ns.IsActive("overpower")).toBe(false)
+    mock.waitSeconds(0.3) -- the fade
+    expect(icon():IsShown()).toBe(false)
+    expect(alerts).toBe(1)
+end
+
+@test("the target dodging an ability takes the opening from another mob, for a full 5 seconds")
+local function opensOnTarget()
+    reportDodge(second)
+    dodge()
+    mock.waitSeconds(2)
+    expect(alerts).toBe(0)
+    cleaveDodgedBy(first)
+    expect(icon()).toBeShown()
+    expect(alerts).toBe(1)
+    expect(ns.GetRemaining("overpower") > 4.5).toBe(true)
+end
+
+@test("another mob dodging with no cast of the player's (someone else's attack) doesn't take it")
+local function strangerDoesNotMove()
+    reportDodge(first)
+    dodge()
+    mock.waitSeconds(1.5)
+    cast(CLEAVE)
+    mock.waitSeconds(0.1)
+    reportDodge(second)
+    mock.waitSeconds(0.5)
+    expect(icon()).toBeShown()
+    expect(alerts).toBe(1)
+end
+
+@test("a dodge reported as Overpower is cast doesn't start the opening again")
+local function notWithOverpower()
+    ns.Config("overpower").targetOnly = false
+    reportDodge(first)
+    dodge()
+    mock.waitSeconds(1)
+    cast(7384)
+    reportDodge(second) -- the combo point hasn't gone yet
+    mock.waitFrames(3)
+    expect(ns.GetRemaining("overpower")).toBe(nil)
+    expect(alerts).toBe(1)
+end
+
+@test("a white swing at the last target, dodged just as the player changes target, is the last target's")
+local function swingAsTargetChanges()
+    mock.player:target(second)
+    mock.waitSeconds(0.1) -- the swing was already on its way at `first`
+    swingDodged()
+    mock.waitSeconds(0.5)
+    reportDodge(first)
+    mock.waitSeconds(1)
+    expect(alerts).toBe(0)
+    mock.player:target(first)
+    mock.waitFrames(3)
+    expect(alerts).toBe(1)
+end
+
+@test("a combo point lagging its cast and dodge report is still matched to them")
+local function laggingPoint()
+    cast(CLEAVE)
+    reportDodge(second)
+    mock.waitSeconds(0.2)
+    swingDodged()
+    mock.waitSeconds(1.5)
+    expect(alerts).toBe(0)
+end
+
+-- Last: Sweeping Strikes stays up for the rest of the file.
+@test("with Sweeping Strikes up, a swing's dodge can be another mob's, so the reports decide")
+local function swingWithSweepingStrikes()
+    cast(SWEEPING_STRIKES)
+    mock.waitSeconds(1)
+    swingDodged()
+    mock.waitSeconds(0.4)
+    reportDodge(second)
+    mock.waitSeconds(1.5)
+    expect(alerts).toBe(0)
 end

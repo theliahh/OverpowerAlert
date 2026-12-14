@@ -1487,3 +1487,223 @@ do
         FeedIcon()
     end
 end
+
+--------------------------------------------------------------------------------
+-- TEMPORARY probe (/opa dodgeprobe): how far each mob's dodge report is from
+-- the Overpower combo point it goes with, and how long Overpower takes to turn
+-- usable after the point. Sizes DODGE_BEFORE, DODGE_AFTER and POINT_SETTLE in
+-- OverpowerAlert.lua. Solo, every dodge reported is the player's own. Prints
+-- each point with the reports within NEAR seconds of it; stopping prints a
+-- summary. While a point is up it also prints every cast, dodge and combo
+-- point event, to show whether the game says when another mob's dodge takes
+-- the opening over. Remove once answered.
+--------------------------------------------------------------------------------
+
+do
+    local PREFIX = "|cffff6619OPA dodge|r"
+    local NEAR = 1.5
+    local CAST_NEAR = 0.15 -- a cast this close to a point is taken as what was dodged
+    local probe, lastPower, lastUsable
+    local targetChangedAt = -math.huge
+    local casts = {} -- { time, name }, the player's
+    local dodges = {} -- the last NEAR seconds: { time, unit }
+    local points = {} -- { time, offsets = { [n] = { offset, onTarget } }, usableAt }
+
+    local function Out(text)
+        print(string.format("%s %.2f %s", PREFIX, GetTime(), text))
+    end
+
+    local function Show(v)
+        if not Readable(v) then return "<secret>" end
+        return tostring(v)
+    end
+
+    local function PointUp()
+        return lastPower ~= nil and lastPower > 0
+    end
+
+    local function IsTarget(unit)
+        local ok, same = pcall(UnitIsUnit, unit, "target")
+        return ok and Readable(same) and same == true
+    end
+
+    local function UnitText(unit)
+        local isTarget = IsTarget(unit)
+        local okName, name = pcall(UnitName, unit)
+        return string.format("%s%s %s", unit, (isTarget and unit ~= "target") and " (target)" or "",
+            okName and Show(name) or "?")
+    end
+
+    -- The player's casts close to a point, or "no cast" (a white swing or a proc).
+    local function CastsNear(time)
+        local names = {}
+        for _, cast in ipairs(casts) do
+            if math.abs(cast.time - time) <= CAST_NEAR then names[#names + 1] = cast.name end
+        end
+        return #names > 0 and table.concat(names, "+") or "no cast"
+    end
+
+    local function Plate(unit)
+        local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+        return ok and plate or nil
+    end
+
+    -- Judged by the target at the point, not now: a white swing's report comes
+    -- late, and the player may have changed target since.
+    local function AddOffset(point, offset, unit)
+        local plate, onTarget = Plate(unit), nil
+        if plate and point.plate then onTarget = plate == point.plate else onTarget = IsTarget(unit) end
+        point.offsets[#point.offsets + 1] = { offset = offset, onTarget = onTarget }
+        Out(string.format("  %s %+.2f s %s", offset < 0 and "before" or "after", offset, UnitText(unit)))
+    end
+
+    local function Usable()
+        local id = ns.GetSpellID("overpower")
+        if not (id and C_Spell and C_Spell.IsSpellUsable) then return "unknown" end
+        local ok, usable, noPower = pcall(C_Spell.IsSpellUsable, id)
+        if not ok then return "err" end
+        return Show(usable) .. "/" .. Show(noPower)
+    end
+
+    local function Poll()
+        local now = GetTime()
+        local ok, power = pcall(UnitPower, "player", 4)
+        if ok and Readable(power) and type(power) == "number" then
+            if lastPower and power > lastPower then
+                local point = { time = now, offsets = {}, plate = Plate("target") }
+                if now - targetChangedAt <= 1 then
+                    point.changed = string.format(" (target changed %.2f s before)", now - targetChangedAt)
+                end
+                points[#points + 1] = point
+                local okT, hasTarget = pcall(UnitExists, "target")
+                local target = (okT and Readable(hasTarget) and hasTarget) and UnitText("target") or "none"
+                Out(string.format("POINT %d -> %d stance=%s target=%s cast=%s%s", lastPower, power,
+                    tostring(ns.CurrentStance()), target, CastsNear(now), point.changed or ""))
+                for _, dodge in ipairs(dodges) do
+                    if now - dodge.time <= NEAR then AddOffset(point, dodge.time - now, dodge.unit) end
+                end
+            end
+            lastPower = power
+        end
+        local usable = Usable()
+        if usable ~= lastUsable then
+            local point = points[#points]
+            local since = point and string.format(" (%+.2f s after the point)", now - point.time) or ""
+            Out("OP usable=" .. usable .. since)
+            if point and not point.usableAt and usable:match("^true") and now - point.time <= NEAR then
+                point.usableAt = now - point.time
+            end
+            lastUsable = usable
+        end
+    end
+
+    local function OnEvent(_, event, ...)
+        if event == "UNIT_COMBAT" then
+            local unit, action = ...
+            -- The units the addon matches; "targettarget" is the player's own dodges.
+            if Readable(unit) and Readable(action) and action == "DODGE"
+                and (unit == "target" or unit:find("^nameplate%d")) then
+                local now = GetTime()
+                while dodges[1] and now - dodges[1].time > NEAR do table.remove(dodges, 1) end
+                dodges[#dodges + 1] = { time = now, unit = unit }
+                Poll() -- a point gained this frame comes first
+                local point = points[#points]
+                if point and now - point.time <= NEAR and now > point.time then
+                    AddOffset(point, now - point.time, unit)
+                elseif not point or now - point.time > NEAR then
+                    Out("DODGE " .. UnitText(unit) .. (PointUp()
+                        and string.format(" (point already up, %+.2f s)", now - point.time) or " (no point yet)"))
+                end
+            end
+        elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+            local _, _, spellID = ...
+            local name = "<secret>"
+            if Readable(spellID) and C_Spell and C_Spell.GetSpellName then
+                local ok, n = pcall(C_Spell.GetSpellName, spellID)
+                name = ok and Show(n) or tostring(spellID)
+            end
+            local now = GetTime()
+            casts[#casts + 1] = { time = now, name = name }
+            Poll() -- a point gained this frame comes first
+            local point = points[#points]
+            if point and (PointUp() or now - point.time <= CAST_NEAR) then
+                Out(string.format("  cast %+.2f s %s", now - point.time, name))
+            end
+        elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" then
+            local _, powerType = ...
+            if Readable(powerType) and powerType == "COMBO_POINTS" then
+                local ok, power = pcall(UnitPower, "player", 4)
+                Out("  " .. event .. " combo points=" .. (ok and Show(power) or "err"))
+            end
+        elseif event == "PLAYER_TARGET_CHANGED" then
+            targetChangedAt = GetTime()
+            local ok, has = pcall(UnitExists, "target")
+            -- Its nameplate too: mobs of the same name look alike here.
+            local plate = "no nameplate"
+            for i = 1, 40 do
+                if IsTarget("nameplate" .. i) then plate = "nameplate" .. i break end
+            end
+            Out("TARGET -> " .. ((ok and Readable(has) and has) and UnitText("target") .. " " .. plate or "none"))
+        end
+        Poll()
+    end
+
+    local function Range(list)
+        if #list == 0 then return "none" end
+        table.sort(list)
+        return string.format("%d, %+.2f to %+.2f s", #list, list[1], list[#list])
+    end
+
+    -- For each point, its nearest report: what the addon's matching needs.
+    -- Split by what was cast (a white swing's report may come later than an
+    -- ability's) and by whether the mob was the target.
+    local function Summary()
+        local groups, none, usable = {}, 0, {}
+        for _, point in ipairs(points) do
+            local nearest
+            for _, o in ipairs(point.offsets) do
+                if not nearest or math.abs(o.offset) < math.abs(nearest.offset) then nearest = o end
+            end
+            if nearest then
+                local key = CastsNear(point.time) .. (nearest.onTarget and ", target" or ", other mob")
+                    .. (point.changed and " (target just changed)" or "")
+                local g = groups[key] or { before = {}, after = {} }
+                groups[key] = g
+                table.insert(nearest.offset < 0 and g.before or g.after, nearest.offset)
+            else
+                none = none + 1
+            end
+            if point.usableAt then usable[#usable + 1] = point.usableAt end
+        end
+        Out(string.format("SUMMARY %d points, %d with no dodge report within %.1f s", #points, none, NEAR))
+        for key, g in pairs(groups) do
+            Out(string.format("  %s: before %s; after %s", key, Range(g.before), Range(g.after)))
+        end
+        Out("  OP usable after the point: " .. Range(usable))
+    end
+
+    function ns.ToggleDodgeProbe()
+        if probe then
+            probe:UnregisterAllEvents()
+            probe:SetScript("OnUpdate", nil)
+            probe = nil
+            Summary()
+            Out("off")
+            return
+        end
+        wipe(dodges)
+        wipe(points)
+        wipe(casts)
+        lastPower, lastUsable = nil, nil
+        probe = CreateFrame("Frame")
+        probe:RegisterEvent("UNIT_COMBAT") -- every unit, nameplates included
+        probe:RegisterEvent("PLAYER_TARGET_CHANGED")
+        pcall(probe.RegisterUnitEvent, probe, "UNIT_SPELLCAST_SUCCEEDED", "player")
+        pcall(probe.RegisterUnitEvent, probe, "UNIT_POWER_UPDATE", "player")
+        pcall(probe.RegisterUnitEvent, probe, "UNIT_POWER_FREQUENT", "player")
+        probe:SetScript("OnEvent", OnEvent)
+        probe:SetScript("OnUpdate", Poll) -- every frame: the offsets are small
+        Out("on (/opa dodgeprobe again to stop and see the summary)")
+        Poll()
+    end
+end

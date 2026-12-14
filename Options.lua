@@ -266,6 +266,7 @@ local function BuildAbilityPage(content, ability)
 
     -- Execute has no cooldown, so no "even while on cooldown" option.
     local soundLabel = Label(content, L.ALERT_SOUND)
+    local targetOnly
     if ability.untimed then
         soundLabel:SetPoint("TOPLEFT", stanceHint, "BOTTOMLEFT", 0, -16)
     else
@@ -275,8 +276,13 @@ local function BuildAbilityPage(content, ability)
         local last = onCooldown
         -- Overpower only: other abilities don't know which mob they're for.
         if abilityKey == "overpower" then
-            local targetOnly = CreateCheckbox(content, L.TARGET_ONLY, abilityKey, "targetOnly", onCooldown, 0)
-            targetOnly:HookScript("OnClick", function() ns.Check() end)
+            targetOnly = CreateCheckbox(content, L.TARGET_ONLY, abilityKey, "targetOnly", onCooldown, 0)
+            -- Its default depends on the nameplate option (ns.TargetOnly).
+            targetOnly:SetScript("OnShow", function(self) self:SetChecked(ns.TargetOnly()) end)
+            targetOnly:SetScript("OnClick", function(self)
+                ns.SetTargetOnly(self:GetChecked() and true or false)
+                ns.Check()
+            end)
             last = targetOnly
         end
         soundLabel:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -16)
@@ -758,8 +764,19 @@ local function BuildAbilityPage(content, ability)
     for _, check in ipairs({ text.show, icon.show, rageCheck, onPlate, barGlow, countdown }) do
         check:HookScript("OnClick", Relayout)
     end
+    -- Taking the icon off the nameplate, or putting it there, can change
+    -- "only my target" too.
+    if targetOnly then
+        for _, check in ipairs({ icon.show, onPlate }) do
+            check:HookScript("OnClick", function()
+                targetOnly:SetChecked(ns.TargetOnly())
+                ns.Check()
+            end)
+        end
+    end
 
     return function()
+        if targetOnly then targetOnly:SetChecked(ns.TargetOnly()) end
         customBox:SetShown(cfg().sound == "CUSTOM")
         customBox.Place()
         for _, load in ipairs(sizeLoaders) do load() end

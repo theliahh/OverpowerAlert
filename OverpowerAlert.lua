@@ -121,7 +121,12 @@ local function Defaults(ability)
         barGlow = false,           -- glow the ability's action bar buttons
         barGlowStyle = "proc",
         showOnCooldown = false,    -- alert even while the ability is on cooldown
-        targetOnly = false,        -- Overpower only: alert only while the mob that dodged is the target
+        -- Overpower only, read through ns.TargetOnly: whether to alert only
+        -- while the mob that dodged is the target. Off by default with the
+        -- icon on the nameplate, on without it; these are the player's choice
+        -- against that default.
+        targetOnly = false,        -- only the target, on the nameplate too
+        anyMob = false,            -- any mob, off the nameplate too
         tintNoRage = false,        -- tint the icon blue while short on rage
         rageEnabled = false,       -- change the icon's look below rageThreshold
         rageThreshold = 30,        -- 1 to 100 rage
@@ -798,6 +803,30 @@ function ns.Config(abilityKey)
     return active[abilityKey]
 end
 
+-- Whether the ability's icon goes on a nameplate, marking the mob it's for.
+local function OnNameplate(cfg)
+    return cfg.iconOnNameplate and cfg.showIcon
+end
+
+-- Overpower's "only my target". Off the nameplate nothing shows which mob
+-- dodged, so there it's on unless the player turned it off.
+function ns.TargetOnly()
+    local cfg = ns.Config("overpower")
+    if cfg.targetOnly then return true end
+    return not OnNameplate(cfg) and not cfg.anyMob
+end
+
+function ns.SetTargetOnly(on)
+    local cfg = ns.Config("overpower")
+    if OnNameplate(cfg) then
+        cfg.targetOnly = on
+        if on then cfg.anyMob = false end
+    else
+        cfg.anyMob = not on
+        if not on then cfg.targetOnly = false end
+    end
+end
+
 -- Settings shared by every ability (the General tab), from the active profile.
 function ns.General()
     return active.general
@@ -1296,7 +1325,7 @@ function ns.AlertsAllowed()
     return inCombat or not ns.General().combatOnly
 end
 
-local OverpowerOnTarget, OverpowerMobDead -- with the Overpower code below
+local OverpowerOnTarget, OverpowerMobDead, CheckOverpowerMoved -- with the Overpower code below
 
 -- Overpower's combo point can outlast the opening it came with: seen with
 -- Bloodthrill procs, the point stayed up 5 s after Overpower stopped being
@@ -1326,7 +1355,7 @@ end
 -- Overpower with "only my target" on: the opening counts only while the mob
 -- that dodged is the target.
 local function OffTarget(abilityKey)
-    return abilityKey == "overpower" and ns.Config(abilityKey).targetOnly and OverpowerOnTarget() ~= true
+    return abilityKey == "overpower" and ns.TargetOnly() and OverpowerOnTarget() ~= true
 end
 
 -- Alert for the current opening if it hasn't been yet and everything allows
@@ -1404,7 +1433,7 @@ local lastStance -- the stance at the previous Check
 -- until the dodge report says it's another mob's.
 local function CheckOverpowerTarget()
     local st = state.overpower
-    if st.alerted and ns.Config("overpower").targetOnly and OverpowerOnTarget() == false then
+    if st.alerted and ns.TargetOnly() and OverpowerOnTarget() == false then
         st.alerted = false
         if ns.HideAlert then ns.HideAlert("overpower") end
     end
@@ -1420,6 +1449,7 @@ local function Check()
     if (InOpening("overpower") or (comboPoints > 0 and not comboStale)) and OverpowerMobDead() then
         CloseOverpower()
     end
+    CheckOverpowerMoved(stance)
     CheckExecute(stance)
     for _, ability in ipairs(ns.ABILITIES) do
         local key = ability.key
@@ -1488,9 +1518,11 @@ end
 --     target didn't just change).
 --   * Another mob's dodge while the point is up takes the opening over, with
 --     its own 5 seconds, but the point stays at 1 and no event says so (the
---     same mob dodging again makes it 2). All there is to go by is a dodge
---     reported in the same frame as a cast of the player's, so a white swing
---     doing it goes unseen.
+--     same mob dodging again makes it 2). What there is to go by: a dodge
+--     reported in the same frame as a cast of the player's; in Battle Stance,
+--     Overpower turning usable on a target that isn't the mob; elsewhere, the
+--     target dodging while the player is alone, so nobody else's swing. In a
+--     group outside Battle Stance, a white swing doing it goes unseen.
 --   * Until a dodge is matched, the target is the best guess.
 -- Its nameplate is remembered so the icon can stay on it, and its GUID (when
 -- readable) finds the nameplate again if it goes off screen and comes back.
@@ -1654,6 +1686,43 @@ local function SameMob(dodge)
     return not DodgerIsTarget()
 end
 
+-- Another mob's dodge took the opening over: it's that mob's now, with its own
+-- 5 seconds.
+local function MoveOpening(dodge)
+    UseDodge(dodge)
+    comboGainedAt, comboStale = GetTime(), false
+    CheckOverpowerTarget()
+    OnTrigger("overpower")
+end
+
+-- In Battle Stance, Overpower usable on a target that isn't the mob we have
+-- means the opening is the target's: its dodge took it over (a white swing's,
+-- which nothing else shows), or we had the wrong mob. Not while the game's
+-- answer may lag a target change or a stance switch.
+function CheckOverpowerMoved(stance)
+    if stance ~= "battle" or comboPoints == 0 or not dodger.known or DodgerIsTarget() then return end
+    local now = GetTime()
+    if now - targetChangedAt <= TARGET_SETTLE or now - stanceChangedAt <= TARGET_SETTLE then return end
+    if not ns.IsUsable("overpower") or UnitDead("target") then return end
+    local dodge = { time = now, plate = PlateFor("target"), guid = UnitGUIDIfReadable("target"), isTarget = true }
+    if state.overpower.wasUsable then
+        -- Usable since before we could trust it: right mob, but there's no
+        -- telling when it dodged, so the time left stays as it was.
+        UseDodge(dodge)
+    else
+        MoveOpening(dodge)
+    end
+end
+
+-- Whether the target's dodge can only be the player's doing: not in a group,
+-- so nobody else is expected to be hitting it. In Battle Stance usability
+-- answers instead (above).
+local function OnlyPlayerAttacks()
+    if ns.CurrentStance() == "battle" or not IsInGroup then return false end
+    local ok, grouped = pcall(IsInGroup)
+    return ok and Readable(grouped) and not grouped
+end
+
 -- A mob dodged (any nameplate, or the target).
 local function OnMobDodge(unit)
     local now = GetTime()
@@ -1672,10 +1741,12 @@ local function OnMobDodge(unit)
         MaybeAlert("overpower") -- "only my target" was waiting for it
     elseif comboPoints > 0 and now > comboGainedAt and now == lastCastAt and not SameMob(dodge) then
         -- The player's ability, dodged by another mob: the opening is its now.
-        UseDodge(dodge)
-        comboGainedAt, comboStale = now, false
-        CheckOverpowerTarget()
-        OnTrigger("overpower")
+        MoveOpening(dodge)
+    elseif comboPoints > 0 and isTarget and dodger.known and now - comboGainedAt > DODGE_AFTER
+        and not SameMob(dodge) and OnlyPlayerAttacks() then
+        -- The player's white swing, dodged by another mob. Its report comes
+        -- late, so one within DODGE_AFTER of the opening may be from before it.
+        MoveOpening(dodge)
     end
 end
 
@@ -1985,7 +2056,7 @@ end
 -- up while this is true.
 function ns.IsActive(abilityKey)
     if not ns.AlertsAllowed() then return false end
-    if abilityKey == "overpower" and ns.Config(abilityKey).targetOnly then
+    if abilityKey == "overpower" and ns.TargetOnly() then
         -- Another mob's opening: nothing to show or glow. Not known yet:
         -- whatever is showing stays.
         local onTarget = OverpowerOnTarget()

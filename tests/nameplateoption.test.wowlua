@@ -90,3 +90,25 @@ local function tooltip()
     end
     expect(found).toBe(true)
 end
+
+@test("\"only when your target dodged\" ticks itself when the icon comes off the nameplate")
+local function targetOnlyFollows()
+    local cfg = ns.Config("overpower")
+    cfg.showIcon, cfg.iconOnNameplate, cfg.targetOnly, cfg.anyMob = true, true, false, false
+    OpenPage()
+    local show, onPlate = Controls()
+    local targetOnly = CheckboxOnPage(Page(), L.TARGET_ONLY)
+    expect(targetOnly:GetChecked()).toBe(false)
+    mock.click(onPlate)
+    expect(targetOnly:GetChecked()).toBe(true)
+    mock.click(targetOnly) -- any mob, the player's choice
+    expect(ns.TargetOnly()).toBe(false)
+    mock.click(targetOnly)
+    expect(ns.TargetOnly()).toBe(true)
+    mock.click(onPlate)
+    expect(targetOnly:GetChecked()).toBe(false)
+    mock.click(show)
+    expect(targetOnly:GetChecked()).toBe(true)
+    mock.click(show)
+    expect(targetOnly:GetChecked()).toBe(false)
+end

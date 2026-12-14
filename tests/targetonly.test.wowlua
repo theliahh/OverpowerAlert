@@ -70,7 +70,8 @@ local function settle()
     mock.player:target(first)
     second:despawn()
     ns.PreviewAlert = realPreviewAlert
-    ns.Config("overpower").targetOnly = false
+    local cfg = ns.Config("overpower")
+    cfg.targetOnly, cfg.anyMob, cfg.iconOnNameplate, cfg.showIcon = false, false, true, true
     mock.player:leaveCombat()
 end
 
@@ -361,7 +362,69 @@ local function battleSettledAway()
     expect(icon():IsShown()).toBe(false)
 end
 
-@test("with the option off, another mob's dodge still alerts")
+-- The option left alone, and the icon not on the nameplate.
+local function offNameplate()
+    local cfg = ns.Config("overpower")
+    cfg.targetOnly, cfg.iconOnNameplate = false, false
+end
+
+@test("without the icon on the nameplate, another mob's dodge doesn't alert by default")
+local function offPlateDefault()
+    offNameplate()
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    dodge()
+    mock.waitSeconds(1.5)
+    expect(icon():IsShown()).toBe(false)
+    expect(alerts).toBe(0)
+    mock.player:target(second)
+    mock.waitFrames(3)
+    expect(icon()).toBeShown()
+end
+
+@test("nor with the icon turned off, whatever the nameplate option says")
+local function iconOffDefault()
+    local cfg = ns.Config("overpower")
+    cfg.targetOnly, cfg.showIcon = false, false
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    dodge()
+    mock.waitSeconds(1.5)
+    expect(alerts).toBe(0)
+end
+
+@test("without the icon on the nameplate, the player can still choose any mob")
+local function offPlateAnyMob()
+    offNameplate()
+    ns.SetTargetOnly(false)
+    expect(ns.TargetOnly()).toBe(false)
+    reportDodge(second)
+    mock.waitSeconds(0.02)
+    dodge()
+    expect(icon()).toBeShown()
+end
+
+@test("the default follows the nameplate option, and a choice on the nameplate carries over")
+local function defaultFollows()
+    local cfg = ns.Config("overpower")
+    cfg.targetOnly = false
+    expect(ns.TargetOnly()).toBe(false)
+    -- Ticked and unticked again on the nameplate: back to the default.
+    ns.SetTargetOnly(true)
+    ns.SetTargetOnly(false)
+    cfg.iconOnNameplate = false
+    expect(ns.TargetOnly()).toBe(true)
+    cfg.iconOnNameplate = true
+    ns.SetTargetOnly(true)
+    cfg.iconOnNameplate = false
+    expect(ns.TargetOnly()).toBe(true)
+    ns.SetTargetOnly(false)
+    expect(ns.TargetOnly()).toBe(false)
+    ns.SetTargetOnly(true)
+    expect(ns.TargetOnly()).toBe(true)
+end
+
+@test("on the nameplate with the option off, another mob's dodge still alerts")
 local function optionOff()
     ns.Config("overpower").targetOnly = false
     reportDodge(second)

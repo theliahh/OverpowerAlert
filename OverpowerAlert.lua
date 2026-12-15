@@ -12,7 +12,7 @@ ns.ABILITIES = {
         icon = "Interface\\Icons\\Ability_MeleeDamage",
         description = L.OVERPOWER_DESCRIPTION,
         defaults = {
-            sound = "cdm:316723", -- Warhorn
+            sound = "NONE",
             -- Berserker too: it's no use there, but the alert says to swap
             -- to Battle Stance while the opening lasts.
             stances = { battle = true, defensive = false, berserker = true },

@@ -52,7 +52,7 @@ There's also a tab for each ability, and every setting below is set separately f
   - The game sometimes reports which mob dodged up to about half a second late. In Battle Stance the alert still comes at once, because the game says whether Overpower is usable on your target. In other stances it waits for that report, up to a second, before alerting. With no report at all, your target is assumed.
 - **Alert sound:** pick from:
   - **None:** no sound.
-  - **Cooldown Manager sounds:** the 67 sounds Blizzard's Cooldown Manager offers for its alerts, in the same categories (Animals, Devices, Impacts, Instruments, Warcraft II, Warcraft III). Its "Short" category is left out because none of its sounds play on Forever. The default is Warhorn for Overpower. Revenge, Victory Rush and Execute have no sound by default.
+  - **Cooldown Manager sounds:** the 67 sounds Blizzard's Cooldown Manager offers for its alerts, in the same categories (Animals, Devices, Impacts, Instruments, Warcraft II, Warcraft III). Its "Short" category is left out because none of its sounds play on Forever. No ability has a sound by default.
   - **Shared Media:** every sound other addons share through LibSharedMedia, such as BigWigs, WeakAuras or SharedMedia sound packs. It's empty until you install one of those.
   - **Custom:** a sound file path or FileDataID of your choice.
 

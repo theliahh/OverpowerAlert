@@ -151,7 +151,7 @@ end
 local function Summary(card) return Card(card).summary:GetText() end
 
 -- Built on first use: L is filled in when the addon loads.
-local function Cards() return { L.CARD_WHEN, L.CARD_SOUND, L.CARD_ICON, L.CARD_WHERE, L.CARD_TEXT, L.CARD_BARS, L.CARD_COUNTDOWN } end
+local function Cards() return { L.CARD_WHEN, L.CARD_ICON, L.CARD_WHERE, L.CARD_TEXT, L.CARD_BARS, L.CARD_COUNTDOWN, L.CARD_SOUND } end
 
 -- A setting shown on each card, to tell which card is open.
 local function Marks() return {
@@ -178,6 +178,16 @@ local function settingsButton()
     end
     mock.click(Find(L.ALL_ALERTS))
     expect(Find(L.REMINDERS)).toBeVisible()
+end
+
+@test("the cards run left to right in order, Sound last")
+local function cardOrder()
+    Open("overpower")
+    local right = 0
+    for _, card in ipairs(Cards()) do
+        expect(Card(card):GetLeft() >= right).toBe(true)
+        right = Card(card):GetRight()
+    end
 end
 
 @test("clicking each card in turn shows only that card's settings")

@@ -56,7 +56,7 @@ Overpower's **Only alert when your target dodged** depends on where its icon is 
 
 #### An alert's page
 
-**All alerts** at the top goes back to the list, beside the alert's name, its on/off checkbox and what it does. Below are its settings, split into cards. Click a card to see its settings; the one that was open closes. Each card shows its main value, such as "Warhorn" or "2 stances"; hover it to see the value in full. A page opens on its first card. Every setting is set separately for each ability.
+**<< All alerts** at the top goes back to the list, beside the alert's name, its on/off checkbox and what it does. Below are its settings, split into cards. Click a card to see its settings; the one that was open closes. Each card shows its main value, such as "Warhorn" or "2 stances"; hover it to see the value in full. A page opens on its first card. Every setting is set separately for each ability.
 
 Inside a card, a feature's own settings show only while it's turned on (the on-screen text, the rage threshold, the action bar glow and the countdown). Turning one off keeps its settings for next time. Hover a setting to see more about it.
 
@@ -69,15 +69,6 @@ Inside a card, a feature's own settings show only while it's turned on (the on-s
     - Targeting the mob that dodged while the opening is still up alerts then. Targeting away from it hides the alert, and targeting it again alerts again.
     - The game sometimes reports which mob dodged up to about half a second late. In Battle Stance the alert still comes at once, because the game says whether Overpower is usable on your target. In other stances it waits for that report, up to a second, before alerting. With no report at all, your target is assumed.
   - Execute's page explains how its stances work (see How it works below).
-- **Sound:**
-  - **Alert sound:** pick from:
-    - **None:** no sound.
-    - **Cooldown Manager sounds:** the 67 sounds Blizzard's Cooldown Manager offers for its alerts, in the same categories (Animals, Devices, Impacts, Instruments, Warcraft II, Warcraft III). Its "Short" category is left out because none of its sounds play on Forever. No ability has a sound by default.
-    - **Shared Media:** every sound other addons share through LibSharedMedia, such as BigWigs, WeakAuras or SharedMedia sound packs. It's empty until you install one of those.
-    - **Custom:** a sound file path or FileDataID of your choice, typed in the box that appears.
-
-    Choosing a sound plays it, so you can try several in a row. **Test** plays it again.
-  - **Sound channel:** Master, Sound Effects, Dialog, Ambience or Music.
 - **Icon** (says it's off while Where it shows is No icon):
   - **Icon size:** set it with the slider, or type it into the box beside it (10 to 200 pixels; 64 by default). **Preview** shows the icon in front of the options window.
   - **Icon glow:** Proc Glow, Action Button Glow, Pixel Glow, Autocast Shine or None.
@@ -103,6 +94,15 @@ Inside a card, a feature's own settings show only while it's turned on (the on-s
   - **Countdown position:** where the number sits on the icon: the center (the default), an edge or a corner, or above or below the icon. Numbers above or below can overlap the next icon in a vertical group, or the nameplate; move the icon with its nameplate offset if so.
   - **Automatic size** (on by default) sizes the number to the icon. Untick it to set a size of your own with the slider (8 to 100).
   - Both apply to the icon, including its copy on the nameplate. Beside the text, the number follows the text's size.
+- **Sound:**
+  - **Alert sound:** pick from:
+    - **None:** no sound.
+    - **Cooldown Manager sounds:** the 67 sounds Blizzard's Cooldown Manager offers for its alerts, in the same categories (Animals, Devices, Impacts, Instruments, Warcraft II, Warcraft III). Its "Short" category is left out because none of its sounds play on Forever. No ability has a sound by default.
+    - **Shared Media:** every sound other addons share through LibSharedMedia, such as BigWigs, WeakAuras or SharedMedia sound packs. It's empty until you install one of those.
+    - **Custom:** a sound file path or FileDataID of your choice, typed in the box that appears.
+
+    Choosing a sound plays it, so you can try several in a row. **Test** plays it again.
+  - **Sound channel:** Master, Sound Effects, Dialog, Ambience or Music.
 
 **How long they stay up:** the text and icon stay up while the ability's opening lasts, in any stance: 5 seconds after your target's dodge for Overpower, or after your last block, dodge or parry for Revenge. They fade as soon as you use the ability.
 

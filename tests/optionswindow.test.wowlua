@@ -170,13 +170,13 @@ local function cards()
     expect(Find(L.ALERT_SOUND)).never.toBeVisible()
 end
 
-@test("a summary wider than its card is cut off before the next card")
+@test("a summary wider than its card is cut off inside it")
 local function summaryCut()
     ns.Config("overpower").sound = "sm:A sound pack's very long name"
     ns.OpenOptions("overpower")
-    local sound, icon = Find(L.CARD_SOUND), Find(L.CARD_ICON)
+    local sound = Find(L.CARD_SOUND)
     expect(sound.summary:GetStringWidth() > sound.summary:GetWidth()).toBe(true)
-    expect(sound.summary:GetRight() <= icon:GetLeft()).toBe(true)
+    expect(sound.summary:GetRight() <= sound:GetRight()).toBe(true)
 end
 
 @test("hovering a control with a tooltip shows its text")

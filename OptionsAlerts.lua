@@ -130,7 +130,7 @@ end
 
 -- "All alerts", the alert's name and on/off, and its description.
 local function BuildHeader(view, name, description, cfg, back, after)
-    local all = UI.Button(view, L.ALL_ALERTS, 100)
+    local all = UI.Button(view, L.ALL_ALERTS, 116)
     all:SetPoint("TOPLEFT", 12, -6)
     all:SetScript("OnClick", back)
     local title = UI.Label(view, name, "GameFontNormalLarge")
@@ -184,8 +184,8 @@ local function BuildCopyButton(view, ability, iconOn)
     UI.OnChange(b, Update)
 end
 
--- An ability's page: When, Sound, Icon, Where, Text, Action bars and
--- Countdown (not Execute). `back` returns to the list.
+-- An ability's page: When, Icon, Where, Text, Action bars, Countdown (not
+-- Execute) and Sound. `back` returns to the list.
 local function BuildAbilityPage(area, ability, back)
     local key = ability.key
     local function cfg() return ns.Config(key) end
@@ -260,49 +260,6 @@ local function BuildAbilityPage(area, ability, back)
                 note:SetPoint("TOPLEFT")
                 note:SetJustifyH("LEFT")
             end
-            stack.Layout()
-        end,
-    }
-
-    ---------------------------------------------------------------------------
-    -- Sound
-    ---------------------------------------------------------------------------
-    cards[#cards + 1] = {
-        key = "sound", title = L.CARD_SOUND,
-        summary = function() return ns.GetSoundLabel(cfg().sound) end,
-        build = function(body)
-            local stack = UI.Stack(body, 16, 0)
-            local row = UI.LabelledRow(stack, L.ALERT_SOUND, 28, nil, 0)
-            local dd = UI.SoundDropdown(row, 240, key)
-            dd:SetPoint("LEFT")
-            UI.Tooltip(dd, L.SHARED_MEDIA_HINT)
-            local test = UI.PlayButton(row, L.TEST, 80, key)
-            test:SetPoint("LEFT", dd, "RIGHT", 10, 0)
-
-            local function custom() return cfg().sound == "CUSTOM" end
-            local boxLabel = stack.Row(14, custom, 12)
-            UI.Label(boxLabel, L.CUSTOM_SOUND_LABEL, "GameFontHighlightSmall"):SetPoint("LEFT")
-            row = stack.Row(24, custom, 4)
-            local edit = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
-            edit:SetSize(360, 22)
-            edit:SetPoint("LEFT", 6, 0)
-            edit:SetAutoFocus(false)
-            edit:SetScript("OnShow", function(self) self:SetText(cfg().customSound or "") end)
-            edit:SetScript("OnTextChanged", function(self, userInput)
-                if not userInput then return end
-                cfg().customSound = self:GetText()
-                UI.Notify(self) -- Test works once there's something to play
-            end)
-            edit:SetScript("OnEnterPressed", function(self) self:ClearFocus(); ns.PlayAlertSound(key) end)
-            edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-            UI.OnLoad(edit, function() edit:SetText(cfg().customSound or "") end)
-
-            row = UI.LabelledRow(stack, L.SOUND_CHANNEL, 28, nil, 14)
-            local channel = UI.Dropdown(row, 240,
-                function() return UI.CHANNELS end,
-                function() return cfg().channel end,
-                function(value) cfg().channel = value end)
-            channel:SetPoint("LEFT")
             stack.Layout()
         end,
     }
@@ -580,6 +537,49 @@ local function BuildAbilityPage(area, ability, back)
             end,
         }
     end
+
+    ---------------------------------------------------------------------------
+    -- Sound
+    ---------------------------------------------------------------------------
+    cards[#cards + 1] = {
+        key = "sound", title = L.CARD_SOUND,
+        summary = function() return ns.GetSoundLabel(cfg().sound) end,
+        build = function(body)
+            local stack = UI.Stack(body, 16, 0)
+            local row = UI.LabelledRow(stack, L.ALERT_SOUND, 28, nil, 0)
+            local dd = UI.SoundDropdown(row, 240, key)
+            dd:SetPoint("LEFT")
+            UI.Tooltip(dd, L.SHARED_MEDIA_HINT)
+            local test = UI.PlayButton(row, L.TEST, 80, key)
+            test:SetPoint("LEFT", dd, "RIGHT", 10, 0)
+
+            local function custom() return cfg().sound == "CUSTOM" end
+            local boxLabel = stack.Row(14, custom, 12)
+            UI.Label(boxLabel, L.CUSTOM_SOUND_LABEL, "GameFontHighlightSmall"):SetPoint("LEFT")
+            row = stack.Row(24, custom, 4)
+            local edit = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
+            edit:SetSize(360, 22)
+            edit:SetPoint("LEFT", 6, 0)
+            edit:SetAutoFocus(false)
+            edit:SetScript("OnShow", function(self) self:SetText(cfg().customSound or "") end)
+            edit:SetScript("OnTextChanged", function(self, userInput)
+                if not userInput then return end
+                cfg().customSound = self:GetText()
+                UI.Notify(self) -- Test works once there's something to play
+            end)
+            edit:SetScript("OnEnterPressed", function(self) self:ClearFocus(); ns.PlayAlertSound(key) end)
+            edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+            UI.OnLoad(edit, function() edit:SetText(cfg().customSound or "") end)
+
+            row = UI.LabelledRow(stack, L.SOUND_CHANNEL, 28, nil, 14)
+            local channel = UI.Dropdown(row, 240,
+                function() return UI.CHANNELS end,
+                function() return cfg().channel end,
+                function(value) cfg().channel = value end)
+            channel:SetPoint("LEFT")
+            stack.Layout()
+        end,
+    }
 
     view.strip = UI.CardStrip(view, cards, STRIP_TOP)
     BuildCopyButton(view, ability, iconOn)

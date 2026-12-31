@@ -7,6 +7,15 @@ local UI = ns.OptionsUI
 -- General and Profiles are in OptionsGeneral.lua. Nothing scrolls: each tab
 -- and page fits the window.
 
+-- Updated while the game was running, and it only reloaded: the client may not
+-- see files that are new in the update, and the window is built from them. The
+-- alerts don't need them, so just say how to get the options back.
+if not (UI and UI.BuildAlerts and UI.BuildGeneral) then
+    local function AskToRestart() ns.Print(L.RESTART_FOR_OPTIONS) end
+    ns.CreateOptions, ns.OpenOptions = AskToRestart, AskToRestart
+    return
+end
+
 local category, panel
 local pendingAlert -- an alert whose page opens when the window next shows
 -- While OpenOptions opens the window: the game's settings window can show

@@ -16,6 +16,9 @@
   },
   "build": {
     "src": ".",
+    "assets": [
+      "Media/**"
+    ],
     "exclude": [
       "docs/**",
       ".github/**",

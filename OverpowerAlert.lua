@@ -439,12 +439,13 @@ function ns.PlayAlertSound(abilityKey, key, isAlert)
 end
 
 -- Sound, text and icon, as configured. Always plays (used by alerts and /opa
--- test). `isAlert` is set for a real alert (see ns.PlayAlertSound).
+-- test). `isAlert` is set for a real alert (see ns.PlayAlertSound); anything
+-- else is a preview, shown over the options window.
 function ns.PreviewAlert(abilityKey, isAlert)
     local cfg = ns.Config(abilityKey)
     ns.PlayAlertSound(abilityKey, nil, isAlert)
-    if cfg.showText and ns.ShowText then ns.ShowText(abilityKey) end
-    if cfg.showIcon and ns.ShowIcon then ns.ShowIcon(abilityKey) end
+    if cfg.showText and ns.ShowText then ns.ShowText(abilityKey, not isAlert) end
+    if cfg.showIcon and ns.ShowIcon then ns.ShowIcon(abilityKey, not isAlert) end
 end
 
 --------------------------------------------------------------------------------
@@ -491,7 +492,7 @@ local GENERAL_DEFAULTS = {
     combatOnly = false, -- alerts only in combat; they hide when it ends
 }
 
--- The Extras tab's own icon layout, kept apart from the proc icons' group
+-- The reminders' own icon layout, kept apart from the proc icons' group
 -- (position "groupPos" aside).
 local EXTRAS_DEFAULTS = {
     iconLayout = "separate", -- or "group": side by side, growing from one spot
@@ -501,7 +502,7 @@ local EXTRAS_DEFAULTS = {
     hideOutsideInstances = false, -- every reminder hides outside dungeons, raids, battlegrounds, arenas
 }
 
--- The Extras tab's reminders and their defaults (positions aside). Both start
+-- The reminders and their defaults (positions aside). Both start
 -- off, so players who update don't see new icons appear.
 local BATTLE_SHOUT_DEFAULTS = {
     enabled = false,
@@ -832,7 +833,7 @@ function ns.General()
     return active.general
 end
 
--- The Extras tab's settings, from the active profile: its icon layout, then
+-- The reminders' settings, from the active profile: their icon layout, then
 -- each reminder's.
 function ns.ExtrasConfig()
     return active.extras
@@ -2222,6 +2223,13 @@ local ABILITY_ALIASES = {
     ex = "execute", exe = "execute", execute = "execute",
 }
 
+-- The reminders' names, only for opening their pages (/opa shout): test,
+-- toggle, unlock and lock take abilities only.
+local REMINDER_ALIASES = {
+    shout = "battleShout", battleshout = "battleShout",
+    weapon = "weaponEnhancement", weaponenhancement = "weaponEnhancement",
+}
+
 local function Print(text)
     print("|cffff6619" .. L.ADDON_TITLE .. "|r " .. text)
 end
@@ -2273,7 +2281,8 @@ SlashCmdList.OVERPOWERALERT = function(msg)
     elseif cmd == "btprobe" then -- TEMPORARY, see the Bloodthrill probe below
         ns.ToggleBloodthrillProbe()
     elseif ns.OpenOptions then
-        ns.OpenOptions()
+        -- An alert's name opens its page; anything else, the list.
+        ns.OpenOptions(ABILITY_ALIASES[cmd] or REMINDER_ALIASES[cmd])
     end
 end
 

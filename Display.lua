@@ -10,7 +10,8 @@ local LCG = LibStub and LibStub("LibCustomGlow-1.0", true)
 
 -- The text and icon show for at least HOLD seconds, then for as long as the
 -- ability's opening lasts (ns.IsActive). Previews with no opening just show
--- for HOLD.
+-- for HOLD, or, from the options window's Preview buttons, until
+-- ns.EndAlertPreviews (the window closes, or another tab, page or card opens).
 local HOLD, FADE = 1.2, 0.15
 local KINDS = { "text", "icon" }
 
@@ -86,7 +87,7 @@ end
 -- Countdown of the seconds left in the opening, to one decimal place. Shown
 -- on the icon, or beside the text when the icon is turned off.
 -- Previews (/opa test, Preview) have no real opening; they count down from
--- the ability's duration.
+-- the ability's duration, over and over while held.
 
 local function CountdownWanted(el)
     local cfg = ns.Config(el.abilityKey)
@@ -110,7 +111,11 @@ local function UpdateOneCountdown(el)
         if not remaining then
             -- No opening: a preview counts down from when it showed; a real
             -- alert whose opening just ended stays at 0.
-            remaining = el.isPreview and (el.shownAt + ns.Duration(el.abilityKey) - GetTime()) or 0
+            remaining = 0
+            if el.isPreview then
+                local duration, t = ns.Duration(el.abilityKey), GetTime() - el.shownAt
+                remaining = duration - (el.held and t % duration or t)
+            end
         end
     end
     fs:SetFormattedText("%.1f", math.max(remaining, 0))
@@ -167,12 +172,16 @@ local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
         el.fading = false
         if not el.unlocked then f:Hide() end
     end)
+    -- A preview's raised strata ends with it (see ShowElement).
+    f:HookScript("OnHide", function()
+        if not el.unlocked then f:SetFrameStrata("HIGH") end
+    end)
 
     -- Hold for at least HOLD seconds, then for as long as holdWhile() says.
     f:SetScript("OnUpdate", function()
         if el.onUpdate then el.onUpdate() end
         if el.countdown then UpdateCountdown(el) end
-        if el.unlocked or el.fading then return end
+        if el.unlocked or el.fading or el.held then return end
         local t = GetTime() - el.shownAt
         if t >= HOLD and not (el.holdWhile and el.holdWhile(t)) then
             StartFade(el)
@@ -198,12 +207,18 @@ local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
     return el
 end
 
-local function ShowElement(el)
+-- `raise`: a preview (Preview buttons, /opa test), shown over the options
+-- window, which shares our HIGH strata. Back to HIGH when it hides, or when a
+-- real alert takes the frame over. `hold`: it stays up until
+-- ns.EndAlertPreviews; a real alert taking the frame over ends that too.
+local function ShowElement(el, raise, hold)
     if not el or el.unlocked then return end
+    el.held = (raise and hold) and true or false
     el.fade:Stop()
     el.fading = false
     el.shownAt = GetTime()
     el.isPreview = ns.GetRemaining(el.abilityKey) == nil
+    el.frame:SetFrameStrata(raise and "FULLSCREEN_DIALOG" or "HIGH")
     el.frame:SetAlpha(1)
     el.frame:Show()
     if el.onShow then el.onShow() end
@@ -232,8 +247,10 @@ function ns.ApplyFont()
     if ns.ApplyExtras then ns.ApplyExtras() end -- the reminders' text
 end
 
-function ns.ShowText(abilityKey)
-    ShowElement(Element(abilityKey, "text"))
+-- `preview`: shown over the options window; `hold`: until
+-- ns.EndAlertPreviews (see ShowElement).
+function ns.ShowText(abilityKey, preview, hold)
+    ShowElement(Element(abilityKey, "text"), preview, hold)
 end
 
 --------------------------------------------------------------------------------
@@ -542,6 +559,51 @@ local function PlaceIcon(el)
     ns.LayoutGroup() -- it joined or left the group
 end
 
+-- "Where it shows" (the options window): one of five choices over the four
+-- saved settings PlaceIcon reads. Reading takes the first that matches:
+--   none      showIcon off
+--   spot      iconOnNameplate off (my spot, or the icon group)
+--   both      nameplateBoth on
+--   fallback  nameplateFallback on (the nameplate, else my spot)
+--   plate     the nameplate only
+-- Writing leaves the settings a choice doesn't use as they were, so switching
+-- back restores them.
+ns.ICON_PLACES = { "spot", "plate", "fallback", "both", "none" }
+
+function ns.GetIconPlace(abilityKey)
+    local cfg = ns.Config(abilityKey)
+    if not cfg.showIcon then return "none" end
+    if not cfg.iconOnNameplate then return "spot" end
+    if cfg.nameplateBoth then return "both" end
+    if cfg.nameplateFallback then return "fallback" end
+    return "plate"
+end
+
+function ns.SetIconPlace(abilityKey, place)
+    local cfg = ns.Config(abilityKey)
+    cfg.showIcon = place ~= "none"
+    if place == "spot" then
+        cfg.iconOnNameplate = false
+    elseif place == "both" then
+        cfg.iconOnNameplate, cfg.nameplateBoth = true, true
+    elseif place == "fallback" then
+        cfg.iconOnNameplate, cfg.nameplateBoth, cfg.nameplateFallback = true, false, true
+    elseif place == "plate" then
+        cfg.iconOnNameplate, cfg.nameplateBoth, cfg.nameplateFallback = true, false, false
+    end
+    -- An icon that's up moves (or goes) now.
+    local el = Element(abilityKey, "icon")
+    if not el or el.unlocked or not el.frame:IsShown() then return end
+    if cfg.showIcon then
+        el.placedKey = nil
+        PlaceIcon(el)
+    else
+        el.fade:Stop()
+        el.fading = false
+        el.frame:Hide()
+    end
+end
+
 -- With "alert even while on cooldown", the icon looks like an action button
 -- on cooldown until it comes off: greyed out, a swipe for the time left, and
 -- no glow. Checked a few times a second while the icon is up.
@@ -655,11 +717,24 @@ function ns.ApplyIconStyle(abilityKey)
     ns.LayoutGroup() -- a different size moves its neighbours
 end
 
-function ns.ShowIcon(abilityKey)
+function ns.ShowIcon(abilityKey, preview, hold)
     local el = Element(abilityKey, "icon")
     -- A real alert (or preview) shows in full, not by health.
     if el and el.watching then SetWatching(el, false) end
-    ShowElement(el)
+    ShowElement(el, preview, hold)
+end
+
+-- Ends the previews the options window holds up: each fades, unless a real
+-- opening keeps it up.
+function ns.EndAlertPreviews()
+    for _, kinds in pairs(elements) do
+        for _, el in pairs(kinds) do
+            if el.held then
+                el.held = false
+                el.shownAt = GetTime() - HOLD -- OnUpdate decides at once
+            end
+        end
+    end
 end
 
 -- Shows the icon by the target's health (see ApplyWatchAlpha), unless a real
@@ -833,6 +908,7 @@ function ns.SetUnlocked(abilityKey, kind, value)
     local el = Element(abilityKey, kind)
     if not el then return end
     el.unlocked = value and true or false
+    el.held = false
     if el.watching then SetWatching(el, false) end -- moving it shows it in full
     el.fade:Stop()
     el.fading = false

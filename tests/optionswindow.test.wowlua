@@ -1,0 +1,192 @@
+-- The options window: three tabs, nothing that scrolls, and the Alerts tab
+-- showing either the list of alerts or one alert's page of cards.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@afterEach
+local function reset()
+    SettingsPanel:Hide()
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+end
+
+-- Every frame and font string under `root`.
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+-- The text a widget shows: a card's name, a checkbox's label, a button's or
+-- a font string's text.
+local function TextOf(region)
+    if region.title and region.summary then return region.title:GetText() end
+    if region.label and region.label.GetText then return region.label:GetText() end
+    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
+    if region.GetText then return region:GetText() end
+end
+
+-- The view on screen: the list, a page, General or Profiles.
+local function Current()
+    local found
+    Each(Panel(), function(region)
+        if not found and region.loaders and region:IsVisible() then found = region end
+    end)
+    return found
+end
+
+local function Find(text, root)
+    local found
+    Each(root or Current(), function(region)
+        if not found and TextOf(region) == text then found = region end
+    end)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+local function Tab(text)
+    for _, child in ipairs({ Panel():GetChildren() }) do
+        if child.GetText and child:GetText() == text then return child end
+    end
+end
+
+local function OnList() return Current() ~= nil and Find(L.REMINDERS):IsVisible() end
+
+-- The page shows `name` beside "All alerts".
+local function OnPage(name)
+    local view = Current()
+    local all, title
+    Each(view, function(region)
+        if TextOf(region) == L.ALL_ALERTS then all = region end
+        if region.GetText and region:GetText() == name and region.GetObjectType
+            and region:GetObjectType() == "FontString" then title = region end
+    end)
+    return all ~= nil and title ~= nil and title:IsVisible()
+end
+
+@test("three tabs, Alerts, General and Profiles, and nothing scrolls")
+local function tabs()
+    ns.OpenOptions()
+    for _, text in ipairs({ L.ALERTS, L.GENERAL, L.PROFILES }) do expect(Tab(text) ~= nil).toBe(true) end
+    for _, text in ipairs({ L.OVERPOWER, "Extras" }) do expect(Tab(text) == nil).toBe(true) end
+    local scrolls = 0
+    Each(Panel(), function(region)
+        if region.GetObjectType and region:GetObjectType() == "ScrollFrame" then scrolls = scrolls + 1 end
+    end)
+    expect(scrolls).toBe(0)
+end
+
+@test("the window opens on the list, and again after closing on an alert's page")
+local function opensOnList()
+    ns.OpenOptions()
+    expect(OnList()).toBe(true)
+    mock.click(Find(L.SETTINGS)) -- Overpower's row
+    expect(OnPage(L.OVERPOWER)).toBe(true)
+    SettingsPanel:Hide()
+    ns.OpenOptions()
+    expect(OnList()).toBe(true)
+end
+
+@test("the General tab, closed and opened again, opens on the list too")
+local function generalThenList()
+    ns.OpenOptions()
+    mock.click(Tab(L.GENERAL))
+    expect(Find(L.CARD_FONT)).toBeVisible()
+    SettingsPanel:Hide()
+    ns.OpenOptions()
+    expect(OnList()).toBe(true)
+end
+
+@test("OpenOptions with an alert opens its page with its first card open")
+local function opensPage()
+    ns.OpenOptions("revenge")
+    expect(OnPage(L.REVENGE)).toBe(true)
+    expect(Find(L.ALERT_IN)).toBeVisible()
+    expect(Find(L.ALERT_SOUND)).never.toBeVisible()
+end
+
+@test("already open on General or on another page, OpenOptions with an alert switches to it")
+local function switches()
+    ns.OpenOptions()
+    mock.click(Tab(L.GENERAL))
+    ns.OpenOptions("revenge")
+    expect(OnPage(L.REVENGE)).toBe(true)
+    ns.OpenOptions("execute")
+    expect(OnPage(L.EXECUTE)).toBe(true)
+    ns.OpenOptions("revenge")
+    expect(OnPage(L.REVENGE)).toBe(true)
+    expect(Find(L.ALERT_IN)).toBeVisible()
+    -- Nothing is left waiting: hiding and showing goes to the list.
+    Panel():Hide()
+    Panel():Show()
+    expect(OnList()).toBe(true)
+end
+
+@test("the Alerts tab and All alerts go back to the list from a page")
+local function backToList()
+    ns.OpenOptions("revenge")
+    mock.click(Tab(L.ALERTS))
+    expect(OnList()).toBe(true)
+    ns.OpenOptions("revenge")
+    mock.click(Find(L.ALL_ALERTS))
+    expect(OnList()).toBe(true)
+end
+
+@test("a profile switch keeps the page showing, with its values reloaded")
+local function profileSwitch()
+    ns.NewProfile("Big")
+    ns.Config("revenge").iconSize = 120
+    ns.SetProfile("Default")
+    ns.OpenOptions("revenge")
+    mock.click(Find(L.CARD_ICON))
+    local icon = Find(L.CARD_ICON)
+    expect(icon.summary:GetText()).toBe(L.PX:format(64))
+    ns.SetProfile("Big")
+    expect(OnPage(L.REVENGE)).toBe(true)
+    expect(Find(L.ICON_SIZE)).toBeVisible() -- the same card, still open
+    expect(icon.summary:GetText()).toBe(L.PX:format(120))
+end
+
+@test("clicking a card opens it and closes the one that was open")
+local function cards()
+    ns.OpenOptions("revenge")
+    mock.click(Find(L.CARD_SOUND))
+    expect(Find(L.ALERT_SOUND)).toBeVisible()
+    expect(Find(L.ALERT_IN)).never.toBeVisible()
+    mock.click(Find(L.CARD_ICON))
+    expect(Find(L.ICON_SIZE)).toBeVisible()
+    expect(Find(L.ALERT_SOUND)).never.toBeVisible()
+end
+
+@test("a summary wider than its card is cut off before the next card")
+local function summaryCut()
+    ns.OpenOptions("overpower")
+    local when, sound = Find(L.CARD_WHEN), Find(L.CARD_SOUND)
+    expect(when.summary:GetStringWidth() > when.summary:GetWidth()).toBe(true)
+    expect(when.summary:GetRight() <= sound:GetLeft()).toBe(true)
+end
+
+@test("hovering a control with a tooltip shows its text")
+local function tooltip()
+    ns.OpenOptions("revenge")
+    mock.hover(Find(L.SHOW_ON_COOLDOWN:format(L.REVENGE)))
+    expect(GameTooltip:IsShown()).toBe(true)
+    local found = false
+    for i = 1, GameTooltip:NumLines() do
+        local line = _G["GameTooltipTextLeft" .. i]
+        if line and line:GetText() == L.SHOW_ON_COOLDOWN_HINT then found = true end
+    end
+    expect(found).toBe(true)
+end

@@ -1,0 +1,77 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Options window layout: 3 rough options</title>
+<style>
+body{margin:0;background:#eceef1;color:#22272c;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1340px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:1.5rem;margin:0 0 4px}h2{font-size:1.2rem;margin:36px 0 2px}p{margin:0 0 10px;max-width:75ch}
+.pair{display:flex;flex-wrap:wrap;gap:20px}
+.col{flex:0 0 640px;max-width:100%}.cap{font-size:.85rem;color:#59626b;margin:0 0 4px}
+.w{width:640px;max-width:100%;height:490px;box-sizing:border-box;background:#2b2e32;color:#d9dce0;border:1px solid #17191c;border-radius:4px;padding:12px;font-size:13px;overflow:hidden;position:relative}
+.tabs{display:flex;gap:4px;border-bottom:1px solid #565b61;margin-bottom:12px}
+.tabs span{padding:5px 9px;border:1px solid #565b61;border-bottom:0;border-radius:4px 4px 0 0;color:#aeb4ba}
+.tabs .s{background:#5c6269;color:#fff}
+.row{display:grid;grid-template-columns:24px 1.3fr 1.5fr 1.6fr 80px;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid #43484d}
+.hd{color:#9aa1a8;padding:4px}
+.b{border:1px solid #6b7178;border-radius:3px;padding:4px 8px;display:flex;justify-content:space-between;gap:6px}
+.btn{background:#4a4f55;border-radius:3px;padding:4px 8px;text-align:center}
+.dim{opacity:.5}
+.cards{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:10px 0}
+.c{border:1px solid #565b61;border-radius:3px;padding:6px 5px;font-size:12px;line-height:1.35}.c i{display:block;font-style:normal;color:#9aa1a8;white-space:nowrap;overflow:hidden}
+.c.s{background:#5c6269;color:#fff}.c.s i{color:#e3e6e9}
+.pane{border:1px solid #565b61;border-radius:3px;padding:14px}.pane>div{margin-bottom:12px}
+.f{display:grid;grid-template-columns:150px 220px;align-items:center;gap:8px}
+.split{display:grid;grid-template-columns:186px 1fr;gap:12px;height:100%}
+.side{border-right:1px solid #565b61;padding-right:10px}.side div{padding:7px 6px;border-radius:3px;line-height:1.3}.side small{display:block;color:#9aa1a8}.side .s{background:#5c6269}.side .s small{color:#e3e6e9}
+.acc{border:1px solid #565b61;border-radius:3px;margin-bottom:5px}.acc>.h{display:flex;justify-content:space-between;padding:7px 10px}.acc .h i{font-style:normal;color:#aeb4ba}.acc .in{border-top:1px solid #565b61;padding:10px}
+.acc .f{grid-template-columns:110px 200px}
+h3{margin:0 0 6px;font-size:15px}
+</style></head><body><main>
+<h1>How should you move around the options window?</h1>
+<p><strong>Judge:</strong> how you get from opening the window to changing one thing, such as turning off nameplate anchoring. <strong>Ignore:</strong> colours, exact wording, card names and spacing. These are rough, drawn at roughly the real window's size.</p>
+<p><strong>Chosen on 14 December 2026: A.</strong> B and C are kept here in case the layout is revisited.</p>
+
+<h2>A. Front page, then open one alert</h2><p>The window has three tabs. Clicking an alert swaps the list for that alert's page, with a button back.</p>
+<div class="pair"><div class="col"><p class="cap">When the window opens</p><div class="w">
+<div class="tabs"><span class="s">Alerts</span><span>General</span><span>Profiles</span></div>
+<div class="row hd"><span>On</span><span>Alert</span><span>Sound</span><span>Where it shows</span><span></span></div>
+<div class="row"><span>☑</span><span>Overpower</span><span class="b">Warhorn <span>▶ ▾</span></span><span class="b">On nameplate <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☑</span><span>Revenge</span><span class="b">None <span>▾</span></span><span class="b">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☑</span><span>Victory Rush</span><span class="b">None <span>▾</span></span><span class="b">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☐</span><span class="dim">Execute</span><span class="b dim">None <span>▾</span></span><span class="b dim">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row hd"><span></span><span>Reminders</span></div>
+<div class="row"><span>☐</span><span class="dim">Battle Shout</span><span></span><span class="b dim">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☐</span><span class="dim">Weapon Enhancement</span><span></span><span class="b dim">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+</div></div><div class="col"><p class="cap">After clicking Overpower's Settings</p><div class="w">
+<div class="tabs"><span class="s">Alerts</span><span>General</span><span>Profiles</span></div>
+<span class="btn">‹ All alerts</span> &nbsp; <strong>Overpower</strong> &nbsp; ☑ On
+<div class="cards"><div class="c">When<i>2 stances</i></div><div class="c">Sound<i>Warhorn</i></div><div class="c">Icon<i>64 px</i></div><div class="c s">Where<i>Nameplate</i></div><div class="c">Text<i>Off</i></div><div class="c">Bars<i>Off</i></div><div class="c">Countdown<i>Off</i></div></div>
+<div class="pane"><div class="f"><span>Where it shows</span><span class="b">On nameplate <span>▾</span></span></div><div class="f"><span>Side</span><span class="b">Above <span>▾</span></span></div><div class="f"><span>Offset</span><span>X [ 0 ] &nbsp; Y [ 8 ]</span></div></div>
+</div></div></div>
+
+<h2>B. Front page plus a tab for every alert</h2><p>Same front page and cards, but every alert keeps its own tab. One click between any two alerts, with a busier tab row.</p>
+<div class="pair"><div class="col"><p class="cap">When the window opens</p><div class="w">
+<div class="tabs"><span class="s">Alerts</span><span>Overpower</span><span>Revenge</span><span>Victory Rush</span><span>Execute</span><span>Extras</span><span>General</span><span>Profiles</span></div>
+<div class="row hd"><span>On</span><span>Alert</span><span>Sound</span><span>Where it shows</span><span></span></div>
+<div class="row"><span>☑</span><span>Overpower</span><span class="b">Warhorn <span>▶ ▾</span></span><span class="b">On nameplate <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☑</span><span>Revenge</span><span class="b">None <span>▾</span></span><span class="b">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☑</span><span>Victory Rush</span><span class="b">None <span>▾</span></span><span class="b">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☐</span><span class="dim">Execute</span><span class="b dim">None <span>▾</span></span><span class="b dim">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row hd"><span></span><span>Reminders</span></div>
+<div class="row"><span>☐</span><span class="dim">Battle Shout</span><span></span><span class="b dim">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+<div class="row"><span>☐</span><span class="dim">Weapon Enhancement</span><span></span><span class="b dim">My spot <span>▾</span></span><span class="btn">Settings</span></div>
+</div></div><div class="col"><p class="cap">After clicking Overpower</p><div class="w">
+<div class="tabs"><span>Alerts</span><span class="s">Overpower</span><span>Revenge</span><span>Victory Rush</span><span>Execute</span><span>Extras</span><span>General</span><span>Profiles</span></div>
+<strong>Overpower</strong> &nbsp; ☑ On
+<div class="cards"><div class="c">When<i>2 stances</i></div><div class="c">Sound<i>Warhorn</i></div><div class="c">Icon<i>64 px</i></div><div class="c s">Where<i>Nameplate</i></div><div class="c">Text<i>Off</i></div><div class="c">Bars<i>Off</i></div><div class="c">Countdown<i>Off</i></div></div>
+<div class="pane"><div class="f"><span>Where it shows</span><span class="b">On nameplate <span>▾</span></span></div><div class="f"><span>Side</span><span class="b">Above <span>▾</span></span></div><div class="f"><span>Offset</span><span>X [ 0 ] &nbsp; Y [ 8 ]</span></div></div>
+</div></div></div>
+
+<h2>C. Alert list always on the left</h2><p>The front page becomes a list that never goes away. The right side shows the chosen alert as rows that open one at a time. You always see where you are, but sound and position can't be changed from the list, and the right side is narrower.</p>
+<div class="pair"><div class="col"><p class="cap">When the window opens</p><div class="w"><div class="split"><div class="side">
+<div class="s">☑ Overpower<small>Warhorn · nameplate</small></div><div>☑ Revenge<small>No sound · my spot</small></div><div>☑ Victory Rush<small>No sound · my spot</small></div><div>☐ Execute<small>Off</small></div><div>☐ Battle Shout<small>Off</small></div><div>☐ Weapon Enhancement<small>Off</small></div><hr style="border:0;border-top:1px solid #565b61"><div>General</div><div>Profiles</div></div>
+<div><h3>Overpower</h3>
+<div class="acc"><div class="h">When <i>2 stances</i></div></div><div class="acc"><div class="h">Sound <i>Warhorn ▶</i></div></div><div class="acc"><div class="h">Icon <i>64 px</i></div></div><div class="acc"><div class="h">Where it shows <i>On nameplate</i></div></div><div class="acc"><div class="h">Text <i>Off</i></div></div><div class="acc"><div class="h">Action bars <i>Off</i></div></div><div class="acc"><div class="h">Countdown <i>Off</i></div></div></div></div></div></div>
+<div class="col"><p class="cap">After clicking "Where it shows"</p><div class="w"><div class="split"><div class="side">
+<div class="s">☑ Overpower<small>Warhorn · nameplate</small></div><div>☑ Revenge<small>No sound · my spot</small></div><div>☑ Victory Rush<small>No sound · my spot</small></div><div>☐ Execute<small>Off</small></div><div>☐ Battle Shout<small>Off</small></div><div>☐ Weapon Enhancement<small>Off</small></div><hr style="border:0;border-top:1px solid #565b61"><div>General</div><div>Profiles</div></div>
+<div><h3>Overpower</h3>
+<div class="acc"><div class="h">When <i>2 stances</i></div></div><div class="acc"><div class="h">Sound <i>Warhorn ▶</i></div></div><div class="acc"><div class="h">Icon <i>64 px</i></div></div><div class="acc"><div class="h">Where it shows <i>On nameplate</i></div><div class="in"><div class="f"><span>Where</span><span class="b">On nameplate <span>▾</span></span></div><br><div class="f"><span>Side</span><span class="b">Above <span>▾</span></span></div><br><div class="f"><span>Offset</span><span>X [ 0 ] &nbsp; Y [ 8 ]</span></div></div></div><div class="acc"><div class="h">Text <i>Off</i></div></div><div class="acc"><div class="h">Action bars <i>Off</i></div></div><div class="acc"><div class="h">Countdown <i>Off</i></div></div></div></div></div></div></div>
+</main></body></html>

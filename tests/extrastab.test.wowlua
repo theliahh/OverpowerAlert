@@ -1,4 +1,5 @@
--- The Extras tab: the Battle Shout and Weapon Enhancement reminders' settings.
+-- The reminders' settings: Battle Shout's and Weapon Enhancement's pages
+-- on the Alerts tab, and the settings they share on the General tab.
 import test, afterEach, expect, config from "wowlua:test"
 import * as mock from "wowlua:mock"
 
@@ -7,20 +8,18 @@ config({ profile = "warrior" })
 local _, ns = ...
 local L = ns.L
 
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
 @afterEach
 local function reset()
+    SettingsPanel:Hide()
+    ns.SetExtrasLayout("separate")
     ns.SetExtrasUnlocked("battleShout", false)
     ns.SetProfile("Default")
     for _, name in ipairs(ns.ProfileNames()) do
         if name ~= "Default" then ns.DeleteProfile(name) end
     end
     ns.ResetProfile()
-end
-
-local function TextOf(region)
-    if region.label and region.label.GetText then return region.label:GetText() end
-    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
-    if region.GetText then return region:GetText() end
 end
 
 local function Each(root, fn)
@@ -31,16 +30,27 @@ local function Each(root, fn)
     end
 end
 
--- The Extras page: the frame holding the Battle Shout checkbox.
 local function Page()
-    local f = EnumerateFrames()
-    while f do
-        if f.label and f.label.GetText and f.label:GetText() == L.ENABLE_BATTLE_SHOUT then return f:GetParent() end
-        f = EnumerateFrames(f)
-    end
+    local found
+    Each(Panel(), function(region)
+        if not found and region.loaders and region:IsVisible() then found = region end
+    end)
+    return found
 end
 
--- Every widget on the Extras page showing exactly `text`, in page order.
+local function IsCard(region) return region.title ~= nil and region.summary ~= nil end
+
+-- The text a widget shows; cards are found with Cards.
+local function TextOf(region)
+    if IsCard(region) then return nil end
+    local parent = region:GetParent()
+    if parent and IsCard(parent) then return nil end
+    if region.label and region.label.GetText then return region.label:GetText() end
+    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
+    if region.GetText then return region:GetText() end
+end
+
+-- Every widget on the page showing exactly `text`.
 local function FindAll(text)
     local found = {}
     Each(Page(), function(region)
@@ -55,49 +65,27 @@ local function Find(text)
     return found
 end
 
-local function Tab(text)
-    local panel = Page():GetParent():GetParent() -- page > scroll frame > panel
-    for _, child in ipairs({ panel:GetChildren() }) do
-        if child.GetText and child:GetText() == text then return child end
+-- The page's cards' titles, left to right.
+local function Cards()
+    local list = {}
+    Each(Page(), function(region)
+        if IsCard(region) then list[#list + 1] = region end
+    end)
+    table.sort(list, function(a, b) return a:GetLeft() < b:GetLeft() end)
+    local titles = {}
+    for i, card in ipairs(list) do titles[i] = card.title:GetText() end
+    return table.concat(titles, ","), list
+end
+
+local function Card(title)
+    local _, list = Cards()
+    for _, card in ipairs(list) do
+        if card.title:GetText() == title then return card end
     end
 end
 
-local function Open()
-    ns.OpenOptions()
-    local tab = Tab(L.EXTRAS)
-    if tab:IsEnabled() then mock.click(tab) end
-    ns.RefreshOptions()
-end
-
-@test("the Extras tab comes after the ability tabs and opens its page")
-local function tabOrder()
-    Open()
-    local extras, execute = Tab(L.EXTRAS), Tab(L.EXECUTE)
-    expect(extras ~= nil).toBe(true)
-    expect(extras:GetLeft() > execute:GetLeft()).toBe(true)
-    expect(Find(L.ENABLE_BATTLE_SHOUT)).toBeVisible()
-    expect(Find(L.ENABLE_WEAPON_ENHANCEMENT)).toBeVisible()
-end
-
-@test("Battle Shout's settings show only while it's on, and the next section closes up under it")
-local function collapses()
-    Open()
-    local hide = Find(L.HIDE_WHILE_ACTIVE)
-    local heading = Find(L.WEAPON_ENHANCEMENT)
-    expect(hide).never.toBeVisible()
-    local closed = heading:GetTop()
-    mock.click(Find(L.ENABLE_BATTLE_SHOUT))
-    expect(ns.BattleShoutConfig().enabled).toBe(true)
-    expect(hide).toBeVisible()
-    expect(Find(L.ICON_GLOW)).toBeVisible()
-    expect(heading:GetTop() < closed).toBe(true)
-    mock.click(Find(L.ENABLE_BATTLE_SHOUT))
-    expect(hide).never.toBeVisible()
-    expect(heading:GetTop()).toBe(closed)
-end
-
-@test("ticking Hide while active saves it and hides an active icon at once")
-local function hideActive()
+-- Battle Shout known, with the buff up.
+local function ShoutUp()
     mock.stub(C_UnitAuras, "GetPlayerAuraBySpellID", function(id)
         if id ~= 25289 then return nil end
         return mock.partial({ spellId = id, expirationTime = GetTime() + 100, duration = 120, sourceUnit = "player" })
@@ -105,13 +93,52 @@ local function hideActive()
     mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
     mock.fireEvent("SPELLS_CHANGED")
     mock.fireUnitEvent("UNIT_AURA", "player", { isFullUpdate = true })
+end
+
+@test("Battle Shout's page has When, Icon and Countdown, with When open")
+local function shoutCards()
+    ns.OpenOptions("battleShout")
+    expect((Cards())).toBe(table.concat({ L.CARD_WHEN, L.CARD_ICON, L.CARD_COUNTDOWN }, ","))
+    expect(Find(L.HIDE_WHILE_ACTIVE)).toBeVisible()
+    expect(Find(L.ICON_SIZE)).never.toBeVisible()
+end
+
+@test("Weapon Enhancement's page has one card, Icon, open, with its size and buttons")
+local function weaponCards()
+    ns.OpenOptions("weaponEnhancement")
+    expect((Cards())).toBe(L.CARD_ICON)
+    for _, text in ipairs({ L.ICON_SIZE, L.UNLOCK_ICON, L.RESET_POSITION, L.PREVIEW }) do
+        expect(Find(text)).toBeVisible()
+    end
+end
+
+@test("the On checkbox in the page's header turns the reminder on")
+local function enable()
+    ns.OpenOptions("battleShout")
+    mock.click(Find(L.ENABLED))
+    expect(ns.BattleShoutConfig().enabled).toBe(true)
+end
+
+@test("ticking Hide while active saves it and hides an active icon at once")
+local function hideActive()
+    ShoutUp()
     ns.BattleShoutConfig().enabled = true
-    Open()
+    ns.OpenOptions("battleShout")
     ns.ApplyExtras()
     expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
     mock.click(Find(L.HIDE_WHILE_ACTIVE))
     expect(ns.BattleShoutConfig().hideActive).toBe(true)
+    expect(Card(L.CARD_WHEN).summary:GetText()).toBe(L.HIDDEN_WHILE_ACTIVE)
     expect(_G["OverpowerAlertBattleShoutFrame"]).never.toBeShown()
+end
+
+-- The General tab's Reminders card.
+local function OpenReminders()
+    ns.OpenOptions()
+    for _, child in ipairs({ Panel():GetChildren() }) do
+        if child.GetText and child:GetText() == L.GENERAL then mock.click(child) end
+    end
+    mock.click(Card(L.CARD_REMINDERS))
 end
 
 @test("ticking Hide in rested areas saves it and hides the reminders while resting")
@@ -120,7 +147,7 @@ local function hideRested()
     mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
     mock.fireEvent("SPELLS_CHANGED")
     ns.BattleShoutConfig().enabled = true
-    Open()
+    OpenReminders()
     ns.ApplyExtras()
     expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
     local box = Find(L.HIDE_IN_RESTED)
@@ -138,7 +165,7 @@ local function hideOutsideInstances()
     mock.fake("IsPlayerSpell", function(id) return id == 25289 end)
     mock.fireEvent("SPELLS_CHANGED")
     ns.BattleShoutConfig().enabled = true
-    Open()
+    OpenReminders()
     ns.ApplyExtras()
     expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
     local box = Find(L.HIDE_OUTSIDE_INSTANCES)
@@ -150,31 +177,42 @@ local function hideOutsideInstances()
     expect(_G["OverpowerAlertBattleShoutFrame"]).toBeShown()
 end
 
-@test("switching profile reloads the tab from the new profile")
+@test("switching profile reloads the page from the new profile")
 local function profileSwitch()
     ns.NewProfile("On")
     ns.BattleShoutConfig().enabled = true
-    ns.WeaponEnhancementConfig().enabled = true
-    Open()
-    expect(Find(L.ENABLE_BATTLE_SHOUT):GetChecked()).toBe(true)
-    expect(Find(L.HIDE_WHILE_ACTIVE)).toBeVisible()
+    ns.BattleShoutConfig().hideActive = true
+    ns.OpenOptions("battleShout")
+    expect(Find(L.ENABLED):GetChecked()).toBe(true)
+    expect(Find(L.HIDE_WHILE_ACTIVE):GetChecked()).toBe(true)
     ns.SetProfile("Default")
-    expect(Find(L.ENABLE_BATTLE_SHOUT):GetChecked()).toBe(false)
-    expect(Find(L.ENABLE_WEAPON_ENHANCEMENT):GetChecked()).toBe(false)
-    expect(Find(L.HIDE_WHILE_ACTIVE)).never.toBeVisible()
+    expect(Find(L.ENABLED):GetChecked()).toBe(false)
+    expect(Find(L.HIDE_WHILE_ACTIVE):GetChecked()).toBe(false)
 end
 
 @test("the Unlock button moves the icon and switches to Lock")
 local function unlockButton()
     ns.BattleShoutConfig().enabled = true
-    Open()
-    local unlock = FindAll(L.UNLOCK_ICON)[1]
+    ns.OpenOptions("battleShout")
+    mock.click(Card(L.CARD_ICON))
+    local unlock = Find(L.UNLOCK_ICON)
     mock.click(unlock)
     expect(ns.IsExtrasUnlocked("battleShout")).toBe(true)
     expect(unlock:GetText()).toBe(L.LOCK_ICON)
     mock.click(unlock)
     expect(ns.IsExtrasUnlocked("battleShout")).toBe(false)
     expect(unlock:GetText()).toBe(L.UNLOCK_ICON)
+end
+
+@test("with the reminders grouped, a page's Unlock Icon unlocks the group")
+local function groupUnlock()
+    ns.BattleShoutConfig().enabled = true
+    ns.SetExtrasLayout("group")
+    ns.OpenOptions("battleShout")
+    mock.click(Card(L.CARD_ICON))
+    mock.click(Find(L.UNLOCK_ICON))
+    expect(ns.IsExtrasUnlocked("group")).toBe(true)
+    ns.SetExtrasUnlocked("group", false)
 end
 
 @test("locked, the reminders sit under the game's windows; unlocked, above them to drag")
@@ -189,31 +227,25 @@ local function underWindows()
     expect(shout:GetFrameStrata()).toBe("LOW")
 end
 
-@test("Battle Shout has the countdown's position and size; the slider shows with Automatic size off")
+@test("Battle Shout's Countdown card has the position and size; the slider shows with Automatic size off")
 local function countdownSettings()
     ns.BattleShoutConfig().enabled = true
-    ns.WeaponEnhancementConfig().enabled = true
-    Open()
-    expect(#FindAll(L.COUNTDOWN_POSITION)).toBe(1) -- Weapon Enhancement has no countdown
+    ns.OpenOptions("battleShout")
+    mock.click(Card(L.CARD_COUNTDOWN))
     local label, auto = Find(L.COUNTDOWN_POSITION), Find(L.COUNTDOWN_AUTO_SIZE)
     expect(label).toBeVisible()
     local slider
     for _, child in ipairs({ auto:GetParent():GetChildren() }) do
-        -- The icon size has a slider of its own, further down.
-        if child.input and math.abs(select(2, child:GetCenter()) - select(2, auto:GetCenter())) < 4 then
-            slider = child
-        end
+        if child.input then slider = child end
     end
     expect(auto:GetChecked()).toBe(true)
     expect(slider).never.toBeVisible()
-    expect(FindAll(L.ICON_SIZE)[1]:GetTop() < auto:GetBottom()).toBe(true)
     mock.click(auto)
     expect(ns.BattleShoutConfig().countdownAutoSize).toBe(false)
     expect(slider).toBeVisible()
     slider.Slider:SetValue(31)
     expect(ns.BattleShoutConfig().countdownSize).toBe(31)
     expect(ns.BattleShoutConfig().iconSize).toBe(48)
-    ns.BattleShoutConfig().enabled = false
-    Open()
-    expect(label).never.toBeVisible()
+    ns.OpenOptions("weaponEnhancement")
+    expect(#FindAll(L.COUNTDOWN_POSITION)).toBe(0) -- Weapon Enhancement has no countdown
 end

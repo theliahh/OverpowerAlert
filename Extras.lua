@@ -1,10 +1,10 @@
 local ADDON_NAME, ns = ...
 local L = ns.L -- all text lives in Strings.lua
 
--- Extras tab: reminders that aren't procs. Each is an icon that stays up while
+-- Reminders that aren't procs. Each is an icon that stays up while
 -- its condition holds, rather than an alert that fades out, so these icons are
 -- separate from Display.lua's ability elements. Both can be unlocked to move,
--- reset and previewed from the Extras tab; positions and sizes live in the
+-- reset and previewed from their options pages; positions and sizes live in the
 -- profile (ns.BattleShoutConfig, ns.WeaponEnhancementConfig).
 --
 -- A middle-click dismisses a reminder: it stays hidden until a fight that
@@ -15,7 +15,7 @@ local L = ns.L -- all text lives in Strings.lua
 -- raid, battleground or arena.
 
 local TICK = 0.5         -- seconds between re-checks of time-based changes
-local PREVIEW_TIME = 3   -- seconds a preview stays up
+local PREVIEW_TIME = 3   -- seconds a preview stays up, unless held
 local TIMER_TICK = 0.1   -- seconds between redraws of a countdown
 local SAMPLE_LEFT = 25   -- seconds a preview or unlocked icon's countdown shows
 -- Reminders stay up for long stretches, so they sit under the game's windows
@@ -64,7 +64,7 @@ local function SetGlow(icon, style)
 end
 
 --------------------------------------------------------------------------------
--- Grouped (Extras tab, "iconLayout" = "group"): the reminder icons that are up
+-- Grouped (General tab, Reminders card; "iconLayout" = "group"): the reminder icons that are up
 -- sit in one row or column from the group's spot, like the proc icons' group
 -- but with a spot and settings of their own (ns.ExtrasConfig). They're in the
 -- order they came up and close up when one goes. While unlocked, a
@@ -194,7 +194,8 @@ local function FormatLeft(left)
 end
 
 -- Draws the countdown to `icon.timerEnds` (a GetTime(); nil: none). Unlocked,
--- it shows a sample to place the icon by.
+-- it shows a sample to place the icon by. A preview's sample starts over
+-- when it runs out.
 local function ShowTimeLeft(icon)
     local fs = icon.timer
     if not fs then return end
@@ -203,6 +204,7 @@ local function ShowTimeLeft(icon)
         text = FormatLeft(SAMPLE_LEFT)
     elseif icon.timerEnds then
         local left = icon.timerEnds - GetTime()
+        if left <= 0 and GetTime() < icon.previewUntil then left = left % SAMPLE_LEFT end
         if left > 0 then text = FormatLeft(left) end
     end
     if text then fs:SetText(text) end
@@ -211,6 +213,16 @@ end
 
 local function Previewing(icon)
     return GetTime() < icon.previewUntil
+end
+
+-- A preview sits over the options window (FULLSCREEN_DIALOG, as when
+-- unlocked), then goes back under the game's windows. A protected button
+-- can't change in combat; PLAYER_REGEN_ENABLED's update puts it back.
+local function RaiseForPreview(icon, on)
+    if icon.raised == on then return end
+    if icon.protected and InCombatLockdown() then return end
+    icon.raised = on
+    icon.frame:SetFrameStrata(on and "FULLSCREEN_DIALOG" or STRATA)
 end
 
 -- Middle-click. A Weapon Enhancement button can't hide in combat, but it's
@@ -256,7 +268,7 @@ local function CreateIcon(opts)
     local icon = {
         key = opts.key, frame = f, config = opts.config, protected = protected,
         defaultX = opts.defaultX, defaultY = opts.defaultY,
-        unlocked = false, previewUntil = 0,
+        unlocked = false, previewUntil = 0, previewFrom = 0,
         dismissed = false, foughtSince = false, -- see Dismiss
     }
 
@@ -455,9 +467,10 @@ local function UpdateBattleShout()
     local icon = icons.battleShout
     if not icon or icon.unlocked then return end
     local f, cfg = icon.frame, ns.BattleShoutConfig()
+    RaiseForPreview(icon, Previewing(icon))
     if Previewing(icon) then
         icon.texture:SetDesaturated(false)
-        icon.timerEnds = icon.previewUntil + SAMPLE_LEFT - PREVIEW_TIME
+        icon.timerEnds = icon.previewFrom + SAMPLE_LEFT
         f:Show()
         SetGlow(icon, cfg.glow)
         ShowTimeLeft(icon)
@@ -651,6 +664,7 @@ local function UpdateWeaponEnhancement()
     local icon = icons.weaponEnhancement
     if not icon or icon.unlocked or InCombatLockdown() then return end
     local f = icon.frame
+    RaiseForPreview(icon, Previewing(icon))
     if Previewing(icon) then
         ShowPlaceholder(icon)
         f:Show()
@@ -715,7 +729,7 @@ local function UpdateAll()
     UpdateWeaponEnhancement()
 end
 
--- Settings changed (Extras tab, profile switch): sizes, positions, looks.
+-- Settings changed (options window, profile switch): sizes, positions, looks.
 function ns.ApplyExtras()
     if not ready then return end
     ApplyGroupPosition()
@@ -730,7 +744,7 @@ function ns.ApplyExtras()
 end
 
 --------------------------------------------------------------------------------
--- Moving and previewing (Extras tab). Grouped, unlocking or resetting any
+-- Moving and previewing (options window). Grouped, unlocking or resetting any
 -- reminder (or "group") moves the whole group.
 --------------------------------------------------------------------------------
 
@@ -754,7 +768,7 @@ local function SetGroupUnlocked(value)
         local show = value and icon.config().enabled or false
         if show or icon.unlocked then
             icon.unlocked = show
-            icon.previewUntil = 0
+            icon.previewUntil, icon.raised = 0, false
             local f = icon.frame
             f:EnableMouse(not show and icon.protected)
             f:SetFrameStrata(show and "FULLSCREEN_DIALOG" or STRATA)
@@ -780,7 +794,7 @@ local function SetIconUnlocked(icon, value)
         return
     end
     icon.unlocked = value
-    icon.previewUntil = 0
+    icon.previewUntil, icon.raised = 0, false
     local f = icon.frame
     f:EnableMouse(value or icon.protected)
     -- The options window would sit over us and catch the drag. Sit above it
@@ -882,15 +896,28 @@ local function CreateGroup()
     ApplyGroupPosition()
 end
 
-function ns.PreviewExtras(key)
+-- `hold`: it stays up until ns.EndExtrasPreviews (the options window closes,
+-- or another tab, page or card opens) or combat starts.
+function ns.PreviewExtras(key, hold)
     local icon = icons[key]
     if not icon or icon.unlocked or group.unlocked then return end
     if icon.protected and InCombatLockdown() then
         ns.Print(L.EXTRAS_COMBAT_LOCKED)
         return
     end
-    icon.previewUntil = GetTime() + PREVIEW_TIME
+    icon.previewFrom = GetTime()
+    icon.previewUntil = hold and math.huge or GetTime() + PREVIEW_TIME
     UpdateAll()
+end
+
+function ns.EndExtrasPreviews()
+    local any = false
+    for _, icon in ipairs(ORDER) do
+        if icon.previewUntil > GetTime() then
+            icon.previewUntil, any = 0, true
+        end
+    end
+    if any then UpdateAll() end
 end
 
 --------------------------------------------------------------------------------

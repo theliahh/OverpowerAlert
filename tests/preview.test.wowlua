@@ -1,0 +1,245 @@
+-- Preview shows the alert over the options window, which shares the alerts'
+-- HIGH strata, and only while it's up: real alerts stay where they were.
+-- From the window's Preview buttons it stays up until the window closes, or
+-- another tab, page or card opens; /opa test's preview fades on its own.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior", timeout = 60 })
+
+local _, ns = ...
+local L = ns.L
+
+local function frame(name, kind)
+    return _G["OverpowerAlert" .. name .. kind .. "Frame"]
+end
+
+@afterEach
+local function reset()
+    SettingsPanel:Hide()
+    if InCombatLockdown() then mock.player:leaveCombat() end
+    ns.SetUnlocked(nil, nil, false)
+    ns.SetIconLayout("separate")
+    ns.LockAllExtras()
+    for _, name in ipairs({ "Overpower", "Revenge" }) do
+        frame(name, "Icon"):Hide()
+        frame(name, "Text"):Hide()
+    end
+    ns.ResetProfile()
+    mock.waitSeconds(3.6) -- any reminder preview runs out
+end
+
+@test("an icon preview sits over the options window until it fades")
+local function icon()
+    local f = frame("Overpower", "Icon")
+    ns.ShowIcon("overpower", true)
+    expect(f).toBeShown()
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    mock.waitSeconds(6)
+    expect(f).never.toBeShown()
+    expect(f:GetFrameStrata()).toBe("HIGH")
+end
+
+@test("a text preview does the same")
+local function text()
+    local f = frame("Overpower", "Text")
+    ns.ShowText("overpower", true)
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    mock.waitSeconds(6)
+    expect(f).never.toBeShown()
+    expect(f:GetFrameStrata()).toBe("HIGH")
+end
+
+@test("/opa test previews over the window; a real alert doesn't")
+local function previewAlert()
+    local f = frame("Revenge", "Icon")
+    ns.PreviewAlert("revenge")
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    f:Hide()
+    ns.PreviewAlert("revenge", true)
+    expect(f).toBeShown()
+    expect(f:GetFrameStrata()).toBe("HIGH")
+end
+
+@test("a real alert during a preview puts the frame back at HIGH")
+local function realTakesOver()
+    local f = frame("Revenge", "Icon")
+    ns.ShowIcon("revenge", true)
+    ns.ShowIcon("revenge")
+    expect(f).toBeShown()
+    expect(f:GetFrameStrata()).toBe("HIGH")
+end
+
+@test("unlocking during a preview, then locking, leaves it at HIGH")
+local function unlockLock()
+    local f = frame("Revenge", "Icon")
+    ns.ShowIcon("revenge", true)
+    ns.SetUnlocked("revenge", "icon", true)
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    ns.SetUnlocked("revenge", "icon", false)
+    expect(f:GetFrameStrata()).toBe("HIGH")
+    ns.ShowIcon("revenge")
+    expect(f:GetFrameStrata()).toBe("HIGH")
+end
+
+@test("grouped, a preview raises the previewed icon")
+local function grouped()
+    ns.SetIconLayout("group")
+    local f = frame("Revenge", "Icon")
+    ns.ShowIcon("revenge", true)
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    f:Hide()
+    expect(f:GetFrameStrata()).toBe("HIGH")
+end
+
+@test("a Battle Shout preview rises over the window and goes back to LOW after")
+local function battleShout()
+    local f = _G["OverpowerAlertBattleShoutFrame"]
+    ns.PreviewExtras("battleShout")
+    expect(f).toBeShown()
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    mock.waitSeconds(4)
+    expect(f:GetFrameStrata()).toBe("LOW")
+end
+
+@test("entering combat ends a Weapon Enhancement preview and puts it back to LOW, without errors")
+local function weaponCombat()
+    local f = _G["OverpowerAlertWeaponEnhancementButton"]
+    ns.PreviewExtras("weaponEnhancement")
+    expect(f).toBeShown()
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    mock.player:enterCombat()
+    mock.waitFrames(2)
+    expect(f:GetFrameStrata()).toBe("LOW")
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("a Weapon Enhancement preview that runs out in lockdown keeps its strata until the fight ends")
+local function weaponLockdown()
+    local f = _G["OverpowerAlertWeaponEnhancementButton"]
+    ns.PreviewExtras("weaponEnhancement")
+    local locked = true
+    mock.fake("InCombatLockdown", function() return locked end)
+    mock.waitSeconds(4)
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    locked = false
+    mock.fireEvent("PLAYER_REGEN_ENABLED")
+    expect(f:GetFrameStrata()).toBe("LOW")
+    expect(#mock.errors()).toBe(0)
+end
+
+--------------------------------------------------------------------------------
+-- Preview buttons in the options window
+--------------------------------------------------------------------------------
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+-- The visible button or card in the window showing `text`.
+local function Shown(text, card)
+    local found
+    Each(Panel(), function(region)
+        if found or not (region.IsVisible and region:IsVisible()) then return end
+        if card then
+            if region.title and region.summary and region.title:GetText() == text then found = region end
+        elseif region.GetObjectType and region:GetObjectType() == "Button" and region:GetText() == text then
+            found = region
+        end
+    end)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+-- Opens `key`'s page on its card `card` and clicks that card's Preview.
+local function PreviewFrom(key, card)
+    ns.OpenOptions(key)
+    mock.click(Shown(card, true))
+    mock.click(Shown(L.PREVIEW))
+end
+
+@test("a Preview from the options window stays up until the window closes")
+local function heldUntilClosed()
+    local f = frame("Overpower", "Icon")
+    PreviewFrom("overpower", L.CARD_ICON)
+    mock.waitSeconds(10)
+    expect(f).toBeShown()
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    SettingsPanel:Hide()
+    mock.waitSeconds(1)
+    expect(f).never.toBeShown()
+    expect(f:GetFrameStrata()).toBe("HIGH")
+end
+
+@test("choosing another tab ends a text preview")
+local function endedByTab()
+    ns.Config("overpower").showText = true
+    local f = frame("Overpower", "Text")
+    PreviewFrom("overpower", L.CARD_TEXT)
+    mock.waitSeconds(10)
+    expect(f).toBeShown()
+    mock.click(Shown(L.GENERAL))
+    mock.waitSeconds(1)
+    expect(f).never.toBeShown()
+end
+
+@test("opening another card ends a preview; clicking its own card again doesn't")
+local function endedByCard()
+    local f = frame("Overpower", "Icon")
+    PreviewFrom("overpower", L.CARD_ICON)
+    mock.click(Shown(L.CARD_ICON, true))
+    mock.waitSeconds(3)
+    expect(f).toBeShown()
+    mock.click(Shown(L.CARD_WHERE, true))
+    mock.waitSeconds(1)
+    expect(f).never.toBeShown()
+end
+
+@test("going back to the list ends a preview")
+local function endedByPage()
+    local f = frame("Revenge", "Icon")
+    PreviewFrom("revenge", L.CARD_WHERE)
+    mock.waitSeconds(3)
+    expect(f).toBeShown()
+    mock.click(Shown(L.ALL_ALERTS))
+    mock.waitSeconds(1)
+    expect(f).never.toBeShown()
+end
+
+@test("a held preview's countdown starts over instead of stopping at 0")
+local function countdownLoops()
+    ns.Config("overpower").showCountdown = true
+    local f = frame("Overpower", "Icon")
+    PreviewFrom("overpower", L.CARD_ICON)
+    local function Number()
+        local n
+        Each(f, function(region)
+            local t = region.GetText and region:IsVisible() and region:GetText()
+            if t and t:match("^%d+%.%d$") then n = tonumber(t) end
+        end)
+        return n
+    end
+    mock.waitSeconds(ns.Duration("overpower") + 1.5)
+    expect(Number() ~= nil).toBe(true)
+    expect(Number() > 1).toBe(true)
+end
+
+@test("a reminder's Preview stays up until the window closes, then goes back to LOW")
+local function reminderHeld()
+    local f = _G["OverpowerAlertBattleShoutFrame"]
+    PreviewFrom("battleShout", L.CARD_ICON)
+    mock.waitSeconds(30) -- past its 25-second sample countdown, which starts over
+    expect(f).toBeShown()
+    expect(f:GetFrameStrata()).toBe("FULLSCREEN_DIALOG")
+    expect(f.timer:IsShown()).toBe(true)
+    SettingsPanel:Hide()
+    mock.waitSeconds(1)
+    expect(f).never.toBeShown()
+    expect(f:GetFrameStrata()).toBe("LOW")
+end

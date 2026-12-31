@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
--- Every piece of text the addon shows, in one place: the options page (in
--- page order), the on-screen move hints and chat messages.
+-- Every piece of text the addon shows, in one place: the options window (in
+-- the order it shows them), the on-screen move hints and chat messages.
 --
 -- Editing: change the text on the right. %s and %d are filled in by the
 -- code (an ability name, a number); keep each one, in the same order.
@@ -51,8 +51,8 @@ L.VICTORY_RUSH_DESCRIPTION = "Available for 20 seconds after you kill an enemy t
 
 L.EXECUTE = "Execute"
 L.EXECUTE_ALERT_TEXT = "EXECUTE!"
-L.EXECUTE_DESCRIPTION = "Available while your target is below 20% health. Can be cast in Battle and Berserker Stance.\n" ..
-    "The game hides your target's health from addons, so it's read from Execute becoming usable,\n" ..
+L.EXECUTE_DESCRIPTION = "Available while your target is below 20% health. Can be cast in Battle and Berserker Stance."
+L.EXECUTE_STANCE_NOTE = "The game hides your target's health from addons, so it's read from Execute becoming usable,\n" ..
     "which only shows in those two stances. Tick Defensive Stance to still see the icon there: it\n" ..
     "appears below 20%, but with no sound or text, since the addon can't tell when that happens."
 
@@ -61,13 +61,254 @@ L.DEFENSIVE_STANCE = "Defensive Stance"
 L.BERSERKER_STANCE = "Berserker Stance"
 
 --------------------------------------------------------------------------------
+-- Options: the window and the Alerts tab's list
+--------------------------------------------------------------------------------
+
+L.ALERTS = "Alerts"
+L.PROFILES = "Profiles"
+L.REMINDERS = "Reminders"
+L.COLUMN_SOUND = "Sound"
+L.COLUMN_WHERE = "Where it shows"
+L.PLAY = "Play"
+L.SETTINGS = "Settings"
+L.ALL_ALERTS = "All alerts"
+L.ENABLED = "On"
+L.ON = "On"
+L.OFF = "Off"
+L.PX = "%d px"                                  -- %d: pixels
+
+-- Cards on an alert's page and on the General tab
+L.CARD_WHEN = "When"
+L.CARD_SOUND = "Sound"
+L.CARD_ICON = "Icon"
+L.CARD_WHERE = "Where"
+L.CARD_TEXT = "Text"
+L.CARD_BARS = "Action bars"
+L.CARD_COUNTDOWN = "Countdown"
+L.CARD_ALERTS = "Alerts"
+L.CARD_REMINDERS = "Reminders"
+L.CARD_FONT = "Font"
+L.NO_STANCE = "No stance"
+
+-- "Where it shows": the menu's choices, and the short form the closed
+-- dropdown shows. The _GROUP forms are used while icons are grouped.
+L.WHERE_IT_SHOWS = "Where it shows"
+L.PLACE_SPOT = "My spot"
+L.PLACE_SPOT_GROUP = "In the icon group"
+L.PLACE_PLATE = "On the nameplate"
+L.PLACE_FALLBACK = "On the nameplate, or my spot if there isn't one"
+L.PLACE_FALLBACK_GROUP = "On the nameplate, or in the icon group if there isn't one"
+L.PLACE_FALLBACK_SHORT = "Nameplate, else spot"
+L.PLACE_FALLBACK_GROUP_SHORT = "Nameplate, else group"
+L.PLACE_BOTH = "Both: on the nameplate and at my spot"
+L.PLACE_BOTH_GROUP = "Both: on the nameplate and in the icon group"
+L.PLACE_BOTH_SHORT = "Nameplate and spot"
+L.PLACE_BOTH_GROUP_SHORT = "Nameplate and group"
+L.PLACE_NONE = "No icon"
+L.TARGET_ONLY_NOW_ON = "Overpower now alerts only when your target dodged (see When)."
+L.TARGET_ONLY_NOW_OFF = "Overpower now alerts for any mob that dodged (see When)."
+L.ICON_OFF_NOTE = "The icon is off. Choose where it shows on the Where card to turn it on."
+
+--------------------------------------------------------------------------------
+-- Options: an ability's page, When card
+--------------------------------------------------------------------------------
+
+L.ENABLE_ALERT = "Enable %s alert"             -- %s: ability name
+L.ALERT_IN = "Alert in:"
+L.STANCE_HINT = "Alerts once per opening, the first moment you're in a ticked stance while it's up."
+L.SHOW_ON_COOLDOWN = "Alert even while %s is on cooldown" -- %s: ability name
+L.SHOW_ON_COOLDOWN_HINT = "The icon shows greyed out with the cooldown."
+L.TARGET_ONLY = "Only alert when your target dodged"
+L.TARGET_ONLY_HINT = "Ignores dodges by other mobs. While the icon isn't on a nameplate, nothing shows which mob\n" ..
+    "dodged, so this is on there unless you turn it off."
+
+--------------------------------------------------------------------------------
+-- Options: Sound card
+--------------------------------------------------------------------------------
+
+L.ALERT_SOUND = "Alert sound"
+L.SOUND_GROUP = "%s (%d)"                      -- %s: group name, %d: number of sounds
+L.SHARED_MEDIA = "Shared Media"
+L.SHARED_MEDIA_NONE = "Shared Media (none installed)"
+L.SOUND_NONE = "None"
+L.SOUND_CUSTOM_MENU = "Custom (path or file ID)"
+L.SOUND_CUSTOM = "Custom"                      -- shown on the dropdown once picked
+L.TEST = "Test"
+L.SHARED_MEDIA_HINT = "Shared Media lists every sound registered through LibSharedMedia by other addons\n" ..
+    "(BigWigs, SharedMedia packs, WeakAuras, etc.). Install those to get more sounds."
+L.CUSTOM_SOUND_LABEL = "Sound file path or FileDataID (e.g. Interface\\AddOns\\OverpowerAlert\\Sounds\\alert.ogg)"
+
+L.SOUND_CHANNEL = "Sound channel"
+L.CHANNEL_MASTER = "Master"
+L.CHANNEL_SFX = "Sound Effects"
+L.CHANNEL_DIALOG = "Dialog"
+L.CHANNEL_AMBIENCE = "Ambience"
+L.CHANNEL_MUSIC = "Music"
+
+--------------------------------------------------------------------------------
+-- Options: sizes (text and icon size dropdowns)
+--------------------------------------------------------------------------------
+
+L.SIZE_LABEL = "%s (%d)"                       -- %s: size name, %d: pixels
+L.SIZE_SMALL = "Small"
+L.SIZE_MEDIUM = "Medium"
+L.SIZE_LARGE = "Large"
+L.SIZE_HUGE = "Huge"
+L.SIZE_MASSIVE = "Massive"
+
+--------------------------------------------------------------------------------
+-- Options: Icon and Text cards
+--------------------------------------------------------------------------------
+
+L.SHOW_TEXT = "Show \"%s\" on screen"          -- %s: the alert text, e.g. OVERPOWER!
+L.CUSTOM_TEXT = "Text"
+L.CUSTOM_TEXT_HINT = "Type your own, or leave it empty for %s" -- %s: the default text, e.g. OVERPOWER!
+L.TEXT_SIZE = "Text size"
+L.UNLOCK_TEXT = "Unlock Text"
+L.LOCK_TEXT = "Lock Text"
+
+L.ICON_SIZE = "Icon size"
+L.UNLOCK_ICON = "Unlock Icon"
+L.LOCK_ICON = "Lock Icon"
+L.ICON_GLOW = "Icon glow"
+L.TINT_NO_RAGE = "Tint the icon blue while you don't have enough rage for %s" -- %s: ability name
+L.RAGE_ENABLE = "Change the icon's look while your rage is below a threshold"
+L.RAGE_THRESHOLD = "Rage threshold"
+L.RAGE_LOOK = "Below the threshold"
+L.RAGE_LOOK_TINT = "Tint the icon"
+L.RAGE_LOOK_FADE = "Fade the icon out"
+L.RAGE_COLOR = "Tint colour"
+L.RAGE_THRESHOLD_HINT = "While the icon is up, it changes look whenever your rage is below this, in any stance.\n" ..
+    "Only the icon: the game hides your rage from addons, so sounds and text can't follow it."
+
+L.RESET_POSITION = "Reset Position"
+L.PREVIEW = "Preview"
+L.MOVE_HINT = "Unlock, then drag the highlighted box anywhere. Right-click it (or /opa lock) to lock.\n" ..
+    "With the icon on the nameplate, this sets its normal position, used as the fallback."
+
+-- Glow styles (icon glow and action bar glow dropdowns)
+L.GLOW_NONE = "None"
+L.GLOW_PROC = "Proc Glow"
+L.GLOW_BUTTON = "Action Button Glow"
+L.GLOW_PIXEL = "Pixel Glow"
+L.GLOW_AUTOCAST = "Autocast Shine"
+
+--------------------------------------------------------------------------------
+-- Options: Where card (the nameplate)
+--------------------------------------------------------------------------------
+
+L.OVERPOWER_NAMEPLATE_NOTE = "|cffffaa33Experimental:|r the icon goes on the mob that dodged, even if it isn't your target, and stays\n" ..
+    "there if you change target (Overpower only works on that mob). It may pick the wrong mob at times."
+L.SIDE = "Side"
+L.SIDE_TOP = "Above"
+L.SIDE_BOTTOM = "Below"
+L.SIDE_LEFT = "Left"
+L.SIDE_RIGHT = "Right"
+L.X_OFFSET = "X offset"
+L.Y_OFFSET = "Y offset"
+L.OFFSET_HINT = "Pixels from the chosen side: X moves right (negative: left), Y moves up (negative: down).\n" ..
+    "Give each ability different offsets so they don't overlap when more than one is up."
+
+--------------------------------------------------------------------------------
+-- Options: Action bars card
+--------------------------------------------------------------------------------
+
+L.BAR_GLOW = "Glow %s on your action bars while it's up (any stance)" -- %s: ability name
+L.BUTTON_GLOW = "Button glow"
+L.BAR_HINT = "Works with Blizzard's bars, EllesmereUI, and LibActionButton bars (Bartender4, ElvUI).\n" ..
+    "Only buttons on bars you can see glow, so put it on a bar that shows in every stance."
+
+--------------------------------------------------------------------------------
+-- Options: Countdown card, and the slash help under the list
+--------------------------------------------------------------------------------
+
+L.SHOW_COUNTDOWN = "Show the seconds left in the opening"
+L.SHOW_COUNTDOWN_HINT = "On the icon, or beside the text if the icon is off."
+L.COUNTDOWN_POSITION = "Countdown position"
+L.COUNTDOWN_AUTO_SIZE = "Automatic size (follows the icon)"
+L.SPOT_CENTER = "Center"
+L.SPOT_TOP = "Top"
+L.SPOT_BOTTOM = "Bottom"
+L.SPOT_LEFT = "Left"
+L.SPOT_RIGHT = "Right"
+L.SPOT_TOPLEFT = "Top left"
+L.SPOT_TOPRIGHT = "Top right"
+L.SPOT_BOTTOMLEFT = "Bottom left"
+L.SPOT_BOTTOMRIGHT = "Bottom right"
+L.SPOT_ABOVE = "Above the icon"
+L.SPOT_BELOW = "Below the icon"
+-- Shown on the options page, where a single | starts a colour code: || shows one.
+L.SLASH_HINT = "Slash commands: /opa (options), /opa <alert> (that alert's settings, e.g. /opa rev or /opa shout),\n" ..
+    "/opa test [overpower||revenge||victoryrush||execute], /opa toggle [ability], /opa unlock [ability],\n" ..
+    "/opa lock [ability]. Without an ability, toggle/unlock/lock apply to all and test plays Overpower."
+
+--------------------------------------------------------------------------------
+-- Options: the reminders' pages
+--------------------------------------------------------------------------------
+
+L.BATTLE_SHOUT = "Battle Shout"
+L.WEAPON_ENHANCEMENT = "Weapon Enhancement"
+L.EXTRAS_DESCRIPTION = "Reminders that aren't procs.\n" ..
+    "Middle-click a reminder to dismiss it until your next fight ends, a reload, or you renew that buff."
+L.EXTRAS_GROUP_HINT = "Grouped: the reminder icons that are up sit next to each other, apart from the proc icons' group.\n" ..
+    "Unlock, then drag the highlighted box to move them all. Right-click it to lock.\n" ..
+    "Each reminder's Unlock Icon and Reset Position buttons then move the group too. Sizes are still set per reminder."
+L.HIDE_IN_RESTED = "Hide reminders in rested areas (inns and cities)"
+L.HIDE_OUTSIDE_INSTANCES = "Hide reminders outside instances (dungeons, raids, battlegrounds)"
+L.MOVE_EXTRAS_GROUP_HINT ="Reminders: drag to move, right-click to lock"
+L.BATTLE_SHOUT_DESCRIPTION = "Shows the Battle Shout icon greyed out while the buff is missing, and glowing when 30 seconds or " ..
+    "less are left. In combat, where the game hides your buffs, it follows your own shouts."
+L.HIDE_WHILE_ACTIVE = "Hide while Battle Shout is active"
+L.HIDE_WHILE_ACTIVE_HINT = "It still shows with 30 seconds or less left."
+L.HIDDEN_WHILE_ACTIVE = "Hidden while active"
+L.ALWAYS_SHOWN = "Always"
+L.WEAPON_ENHANCEMENT_DESCRIPTION = "Out of combat, shows a sharpening stone or weightstone when a weapon has nothing on it and " ..
+    "you carry a stone that fits. Click it to apply the stone."
+L.MAIN_HAND = "main hand"
+L.OFF_HAND = "off hand"
+L.MAIN_HAND_SHORT = "MH" -- on the Weapon Enhancement icon
+L.OFF_HAND_SHORT = "OH"
+L.WEAPON_ENHANCEMENT_TOOLTIP = "Click to use %s on your %s" -- %s: stone name, %s: main hand or off hand
+L.DISMISS_TOOLTIP = "Middle-click to dismiss"
+
+--------------------------------------------------------------------------------
 -- Options: General tab
 --------------------------------------------------------------------------------
 
 L.GENERAL = "General"
-L.GENERAL_DESCRIPTION = "Settings shared by every ability."
 L.COMBAT_ONLY = "Only show alerts in combat"
 L.COMBAT_ONLY_HINT = "Alerts still up when combat ends are hidden."
+L.FONT = "Font"
+L.FONT_DEFAULT = "Default (game font)"
+L.FONT_DEFAULT_SHORT = "Game font"      -- on the Font card while closed
+L.FONT_HINT = "Used for the on-screen text and the countdown numbers of every ability.\n" ..
+    "Lists every font registered through LibSharedMedia by other addons\n" ..
+    "(SharedMedia packs, ElvUI, WeakAuras, etc.). Install those to get more fonts."
+L.FONT_SAMPLE = "OVERPOWER!  4.2"
+L.ICON_LAYOUT = "Icon positions"
+L.ICON_LAYOUT_SEPARATE = "Separate: each icon at its own spot"
+L.ICON_LAYOUT_GROUP = "Grouped: side by side from one spot"
+L.SEPARATE = "Separate"
+L.GROUPED = "Grouped"
+L.GROUP_GROW = "Grow direction"
+L.GROW_RIGHT = "Right"
+L.GROW_LEFT = "Left"
+L.GROW_UP = "Up"
+L.GROW_DOWN = "Down"
+L.GROW_HCENTER = "Centered (row)"
+L.GROW_VCENTER = "Centered (column)"
+L.GROUP_SPACING = "Spacing"
+L.UNLOCK_GROUP = "Unlock Icons"
+L.LOCK_GROUP = "Lock Icons"
+L.GROUP_HINT = "Grouped: the icons that are up sit next to each other. A new one goes on the end; they close up when one goes.\n" ..
+    "Unlock, then drag the highlighted box to move them all. Right-click it (or /opa lock) to lock.\n" ..
+    "Each ability's Unlock Icon and Reset Position buttons then move the group too.\n" ..
+    "Icons shown on a nameplate aren't part of the group. Sizes are still set per ability."
+
+--------------------------------------------------------------------------------
+-- Options: Profiles tab
+--------------------------------------------------------------------------------
+
 L.PROFILE = "Profile"
 L.PROFILE_FOR_SET = "Profile (%s)"               -- %s: SPEC_PRIMARY or SPEC_SECONDARY
 L.PROFILE_NEW = "New"
@@ -118,168 +359,6 @@ L.IMPORT_TOO_LONG = "That text is too long to be an Overpower Alert profile."
 L.IMPORT_NOT_PROFILE = "That isn't an Overpower Alert profile string."
 L.IMPORT_NEWER = "That profile was exported by a newer version of Overpower Alert. Update the addon to import it."
 L.IMPORT_DAMAGED = "That profile string is damaged or incomplete. Copy it again in full."
-L.FONT = "Font"
-L.FONT_DEFAULT = "Default (game font)"
-L.FONT_HINT = "Used for the on-screen text and the countdown numbers of every ability.\n" ..
-    "Lists every font registered through LibSharedMedia by other addons\n" ..
-    "(SharedMedia packs, ElvUI, WeakAuras, etc.). Install those to get more fonts."
-L.FONT_SAMPLE = "OVERPOWER!  4.2"
-
-L.ICON_LAYOUT = "Icon positions"
-L.ICON_LAYOUT_SEPARATE = "Separate: each icon at its own spot"
-L.ICON_LAYOUT_GROUP = "Grouped: side by side from one spot"
-L.GROUP_GROW = "Grow direction"
-L.GROW_RIGHT = "Right"
-L.GROW_LEFT = "Left"
-L.GROW_UP = "Up"
-L.GROW_DOWN = "Down"
-L.GROW_HCENTER = "Centered (row)"
-L.GROW_VCENTER = "Centered (column)"
-L.GROUP_SPACING = "Spacing"
-L.UNLOCK_GROUP = "Unlock Icons"
-L.LOCK_GROUP = "Lock Icons"
-L.GROUP_HINT = "Grouped: the icons that are up sit next to each other. A new one goes on the end; they close up when one goes.\n" ..
-    "Unlock, then drag the highlighted box to move them all. Right-click it (or /opa lock) to lock.\n" ..
-    "Each ability's Unlock Icon and Reset Position buttons then move the group too.\n" ..
-    "Icons shown on a nameplate aren't part of the group. Sizes are still set per ability."
-
---------------------------------------------------------------------------------
--- Options: top of each ability's tab
---------------------------------------------------------------------------------
-
-L.ENABLE_ALERT = "Enable %s alert"             -- %s: ability name
-L.ALERT_IN = "Alert in:"
-L.STANCE_HINT = "Alerts once per opening, the first moment you're in a ticked stance while it's up."
-L.SHOW_ON_COOLDOWN = "Alert even while %s is on cooldown (the icon shows greyed out with the cooldown)" -- %s: ability name
-L.TARGET_ONLY = "Only alert when your target dodged (ignore dodges by other mobs)"
-
---------------------------------------------------------------------------------
--- Options: sound
---------------------------------------------------------------------------------
-
-L.ALERT_SOUND = "Alert sound"
-L.SOUND_GROUP = "%s (%d)"                      -- %s: group name, %d: number of sounds
-L.SHARED_MEDIA = "Shared Media"
-L.SHARED_MEDIA_NONE = "Shared Media (none installed)"
-L.SOUND_NONE = "None"
-L.SOUND_CUSTOM_MENU = "Custom (path or file ID)"
-L.SOUND_CUSTOM = "Custom"                      -- shown on the dropdown once picked
-L.TEST = "Test"
-L.SHARED_MEDIA_HINT = "Shared Media lists every sound registered through LibSharedMedia by other addons\n" ..
-    "(BigWigs, SharedMedia packs, WeakAuras, etc.). Install those to get more sounds."
-L.CUSTOM_SOUND_LABEL = "Sound file path or FileDataID (e.g. Interface\\AddOns\\OverpowerAlert\\Sounds\\alert.ogg)"
-
-L.SOUND_CHANNEL = "Sound channel"
-L.CHANNEL_MASTER = "Master"
-L.CHANNEL_SFX = "Sound Effects"
-L.CHANNEL_DIALOG = "Dialog"
-L.CHANNEL_AMBIENCE = "Ambience"
-L.CHANNEL_MUSIC = "Music"
-
---------------------------------------------------------------------------------
--- Options: sizes (text and icon size dropdowns)
---------------------------------------------------------------------------------
-
-L.SIZE_LABEL = "%s (%d)"                       -- %s: size name, %d: pixels
-L.SIZE_SMALL = "Small"
-L.SIZE_MEDIUM = "Medium"
-L.SIZE_LARGE = "Large"
-L.SIZE_HUGE = "Huge"
-L.SIZE_MASSIVE = "Massive"
-
---------------------------------------------------------------------------------
--- Options: on-screen text and spell icon
---------------------------------------------------------------------------------
-
-L.ONSCREEN_TEXT = "On-screen text"
-L.SHOW_TEXT = "Show \"%s\" on screen"          -- %s: the alert text, e.g. OVERPOWER!
-L.CUSTOM_TEXT = "Text"
-L.CUSTOM_TEXT_HINT = "Type your own, or leave it empty for %s" -- %s: the default text, e.g. OVERPOWER!
-L.TEXT_SIZE = "Text size"
-L.UNLOCK_TEXT = "Unlock Text"
-L.LOCK_TEXT = "Lock Text"
-
-L.SPELL_ICON = "Spell icon"
-L.SHOW_ICON = "Show the %s icon (stays up while %s is usable)" -- %s, %s: ability name twice
-L.ICON_SIZE = "Icon size"
-L.UNLOCK_ICON = "Unlock Icon"
-L.LOCK_ICON = "Lock Icon"
-L.ICON_GLOW = "Icon glow"
-L.TINT_NO_RAGE = "Tint the icon blue while you don't have enough rage for %s" -- %s: ability name
-L.RAGE_ENABLE = "Change the icon's look while your rage is below a threshold"
-L.RAGE_THRESHOLD = "Rage threshold"
-L.RAGE_LOOK = "Below the threshold"
-L.RAGE_LOOK_TINT = "Tint the icon"
-L.RAGE_LOOK_FADE = "Fade the icon out"
-L.RAGE_COLOR = "Tint colour"
-L.RAGE_THRESHOLD_HINT = "While the icon is up, it changes look whenever your rage is below this, in any stance.\n" ..
-    "Only the icon: the game hides your rage from addons, so sounds and text can't follow it."
-
-L.RESET_POSITION = "Reset Position"
-L.PREVIEW = "Preview"
-L.MOVE_HINT = "Unlock, then drag the highlighted box anywhere. Right-click it (or /opa lock) to lock.\n" ..
-    "With the icon on the nameplate, this sets its normal position, used as the fallback."
-
--- Glow styles (icon glow and action bar glow dropdowns)
-L.GLOW_NONE = "None"
-L.GLOW_PROC = "Proc Glow"
-L.GLOW_BUTTON = "Action Button Glow"
-L.GLOW_PIXEL = "Pixel Glow"
-L.GLOW_AUTOCAST = "Autocast Shine"
-
---------------------------------------------------------------------------------
--- Options: nameplate
---------------------------------------------------------------------------------
-
-L.NAMEPLATE = "Nameplate"
-L.ICON_ON_NAMEPLATE = "Anchor icon to target's nameplate"
-L.NAMEPLATE_NEEDS_ICON = "Needs the spell icon turned on (\"Show the %s icon\" under Spell icon above)." -- %s: ability name
-L.OVERPOWER_NAMEPLATE_NOTE = "|cffffaa33Experimental:|r the icon goes on the mob that dodged, even if it isn't your target, and stays\n" ..
-    "there if you change target (Overpower only works on that mob). It may pick the wrong mob at times."
-L.SIDE = "Side"
-L.SIDE_TOP = "Above"
-L.SIDE_BOTTOM = "Below"
-L.SIDE_LEFT = "Left"
-L.SIDE_RIGHT = "Right"
-L.X_OFFSET = "X offset"
-L.Y_OFFSET = "Y offset"
-L.OFFSET_HINT = "Pixels from the chosen side: X moves right (negative: left), Y moves up (negative: down).\n" ..
-    "Give each ability different offsets so they don't overlap when more than one is up."
-L.NAMEPLATE_BOTH = "Also show the icon at its normal position (or in the icon group) at the same time"
-L.NAMEPLATE_FALLBACK = "If your target has no nameplate, show the icon at its normal position instead"
-
---------------------------------------------------------------------------------
--- Options: action bars
---------------------------------------------------------------------------------
-
-L.ACTION_BARS = "Action bars"
-L.BAR_GLOW = "Glow %s on your action bars while it's up (any stance)" -- %s: ability name
-L.BUTTON_GLOW = "Button glow"
-L.BAR_HINT = "Works with Blizzard's bars, EllesmereUI, and LibActionButton bars (Bartender4, ElvUI).\n" ..
-    "Only buttons on bars you can see glow, so put it on a bar that shows in every stance."
-
---------------------------------------------------------------------------------
--- Options: countdown and bottom of the page
---------------------------------------------------------------------------------
-
-L.COUNTDOWN = "Countdown"
-L.SHOW_COUNTDOWN = "Show the seconds left in the opening (on the icon, or beside the text if the icon is off)"
-L.COUNTDOWN_POSITION = "Countdown position"
-L.COUNTDOWN_AUTO_SIZE = "Automatic size (follows the icon)"
-L.SPOT_CENTER = "Center"
-L.SPOT_TOP = "Top"
-L.SPOT_BOTTOM = "Bottom"
-L.SPOT_LEFT = "Left"
-L.SPOT_RIGHT = "Right"
-L.SPOT_TOPLEFT = "Top left"
-L.SPOT_TOPRIGHT = "Top right"
-L.SPOT_BOTTOMLEFT = "Bottom left"
-L.SPOT_BOTTOMRIGHT = "Bottom right"
-L.SPOT_ABOVE = "Above the icon"
-L.SPOT_BELOW = "Below the icon"
-L.SLASH_HINT = "Slash commands: /opa (options), /opa test [overpower|revenge|victoryrush|execute], /opa toggle [ability],\n" ..
-    "/opa unlock [ability], /opa lock [ability]. Without an ability, toggle/unlock/lock\n" ..
-    "apply to all and test plays Overpower."
 
 --------------------------------------------------------------------------------
 -- On screen while unlocked
@@ -288,35 +367,6 @@ L.SLASH_HINT = "Slash commands: /opa (options), /opa test [overpower|revenge|vic
 L.MOVE_TEXT_HINT = "%s text: drag to move, right-click to lock" -- %s: ability name
 L.MOVE_GROUP_HINT = "Icons: drag to move, right-click to lock"
 L.MOVE_ICON_HINT = "%s icon: drag to move, right-click to lock" -- %s: ability name
-
---------------------------------------------------------------------------------
--- Extras tab
---------------------------------------------------------------------------------
-
-L.EXTRAS = "Extras"
-L.BATTLE_SHOUT = "Battle Shout"
-L.WEAPON_ENHANCEMENT = "Weapon Enhancement"
-L.EXTRAS_DESCRIPTION = "Reminders that aren't procs.\n" ..
-    "Middle-click a reminder to dismiss it until your next fight ends, a reload, or you renew that buff."
-L.EXTRAS_GROUP_HINT = "Grouped: the reminder icons that are up sit next to each other, apart from the proc icons' group.\n" ..
-    "Unlock, then drag the highlighted box to move them all. Right-click it to lock.\n" ..
-    "Each reminder's Unlock Icon and Reset Position buttons then move the group too. Sizes are still set per reminder."
-L.HIDE_IN_RESTED = "Hide reminders in rested areas (inns and cities)"
-L.HIDE_OUTSIDE_INSTANCES = "Hide reminders outside instances (dungeons, raids, battlegrounds)"
-L.MOVE_EXTRAS_GROUP_HINT ="Reminders: drag to move, right-click to lock"
-L.BATTLE_SHOUT_DESCRIPTION = "Shows the Battle Shout icon greyed out while the buff is missing, and glowing when 30 seconds or " ..
-    "less are left. In combat, where the game hides your buffs, it follows your own shouts."
-L.ENABLE_BATTLE_SHOUT = "Enable the Battle Shout reminder"
-L.HIDE_WHILE_ACTIVE = "Hide while Battle Shout is active (it still shows with 30 seconds or less left)"
-L.WEAPON_ENHANCEMENT_DESCRIPTION = "Out of combat, shows a sharpening stone or weightstone when a weapon has nothing on it and " ..
-    "you carry a stone that fits. Click it to apply the stone."
-L.ENABLE_WEAPON_ENHANCEMENT = "Enable the Weapon Enhancement reminder"
-L.MAIN_HAND = "main hand"
-L.OFF_HAND = "off hand"
-L.MAIN_HAND_SHORT = "MH" -- on the Weapon Enhancement icon
-L.OFF_HAND_SHORT = "OH"
-L.WEAPON_ENHANCEMENT_TOOLTIP = "Click to use %s on your %s" -- %s: stone name, %s: main hand or off hand
-L.DISMISS_TOOLTIP = "Middle-click to dismiss"
 
 --------------------------------------------------------------------------------
 -- Chat messages

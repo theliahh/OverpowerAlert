@@ -1,6 +1,7 @@
--- The "Anchor icon to target's nameplate" option is greyed out while the
--- ability's spell icon is off, since only a shown icon can go on a nameplate.
-import test, expect, config from "wowlua:test"
+-- Overpower's "Only alert when your target dodged" follows "Where it shows":
+-- on the nameplate it's off unless the player turns it on, and off the
+-- nameplate (or with no icon) it's on unless the player turns it off.
+import test, afterEach, expect, config from "wowlua:test"
 import * as mock from "wowlua:mock"
 
 config({ profile = "warrior" })
@@ -8,107 +9,99 @@ config({ profile = "warrior" })
 local _, ns = ...
 local L = ns.L
 
--- The checkbox labelled `text` on the same options page as `near`.
-local function CheckboxOnPage(page, text)
-    for _, child in ipairs({ page:GetChildren() }) do
-        if child.label and child.label:GetText() == text then return child end
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@afterEach
+local function reset()
+    SettingsPanel:Hide()
+    ns.ResetProfile()
+end
+
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
     end
 end
 
--- Overpower's page: the frame holding its "Show the Overpower icon" checkbox.
 local function Page()
-    local text = L.SHOW_ICON:format(L.OVERPOWER, L.OVERPOWER)
+    local found
+    Each(Panel(), function(region)
+        if not found and region.loaders and region:IsVisible() then found = region end
+    end)
+    return found
+end
+
+-- A card, or a checkbox by its label.
+local function Card(title)
+    local found
+    Each(Page(), function(region)
+        if not found and region.title and region.summary and region.title:GetText() == title then found = region end
+    end)
+    return found
+end
+
+local function Checkbox(label)
+    local found
+    Each(Page(), function(region)
+        if not found and region.label and region.label.GetText and region.label:GetText() == label then found = region end
+    end)
+    return found
+end
+
+local function IsUnder(frame, root)
+    while frame do
+        if frame == root then return true end
+        frame = frame:GetParent()
+    end
+end
+
+-- Picks `label` in the Where card's "Where it shows".
+local function Place(label)
+    mock.click(Card(L.CARD_WHERE))
+    local dd
+    Each(Page(), function(region)
+        if not dd and region.OverrideText and region:IsVisible() then dd = region end
+    end)
+    dd:OpenMenu()
     local f = EnumerateFrames()
     while f do
-        if f.label and f.label.GetText and f.label:GetText() == text then return f:GetParent(), f end
+        if f:IsVisible() and f:HasScript("OnClick") and f:GetScript("OnClick") and not IsUnder(f, Panel()) then
+            for _, region in ipairs({ f:GetRegions() }) do
+                if region.GetText and region:GetText() == label then
+                    mock.click(f)
+                    return
+                end
+            end
+        end
         f = EnumerateFrames(f)
     end
+    error("no menu entry " .. label)
 end
 
-local function Controls()
-    local page, show = Page()
-    expect(page ~= nil).toBe(true)
-    return show, CheckboxOnPage(page, L.ICON_ON_NAMEPLATE)
-end
-
--- Opens the options on Overpower's tab and reloads it from the settings, as
--- a profile switch does.
-local function OpenPage()
-    ns.OpenOptions()
-    local panel = Page():GetParent():GetParent() -- page > scroll frame > panel
-    for _, child in ipairs({ panel:GetChildren() }) do
-        if child.GetText and child:GetText() == L.OVERPOWER and child:IsEnabled() then
-            mock.click(child) -- the selected tab is disabled: it's already showing
-        end
-    end
-    ns.RefreshOptions()
-end
-
-@test("the nameplate option is usable while the icon is shown")
-local function enabledWithIcon()
-    ns.Config("overpower").showIcon = true
-    OpenPage()
-    local _, onPlate = Controls()
-    expect(onPlate:IsEnabled()).toBe(true)
-end
-
-@test("turning the icon off greys the nameplate option out, and on again brings it back")
-local function followsIcon()
-    ns.Config("overpower").showIcon = true
-    OpenPage()
-    local show, onPlate = Controls()
-    mock.click(show)
-    expect(ns.Config("overpower").showIcon).toBe(false)
-    expect(onPlate:IsEnabled()).toBe(false)
-    mock.click(show)
-    expect(ns.Config("overpower").showIcon).toBe(true)
-    expect(onPlate:IsEnabled()).toBe(true)
-end
-
-@test("the page greys it out when it opens with the icon off, and clicking it changes nothing")
-local function greyOnOpen()
-    ns.Config("overpower").showIcon = false
-    local before = ns.Config("overpower").iconOnNameplate
-    OpenPage()
-    local _, onPlate = Controls()
-    expect(onPlate:IsEnabled()).toBe(false)
-    mock.click(onPlate)
-    expect(ns.Config("overpower").iconOnNameplate).toBe(before)
-end
-
-@test("hovering it says the spell icon has to be on")
-local function tooltip()
-    ns.Config("overpower").showIcon = false
-    OpenPage()
-    local _, onPlate = Controls()
-    mock.hover(onPlate)
-    expect(GameTooltip:IsShown()).toBe(true)
-    local found = false
-    for i = 1, GameTooltip:NumLines() do
-        local line = _G["GameTooltipTextLeft" .. i]
-        if line and line:GetText() == L.NAMEPLATE_NEEDS_ICON:format(L.OVERPOWER) then found = true end
-    end
-    expect(found).toBe(true)
+-- The When card's checkbox, as it shows now.
+local function TargetOnly()
+    mock.click(Card(L.CARD_WHEN))
+    return Checkbox(L.TARGET_ONLY)
 end
 
 @test("\"only when your target dodged\" ticks itself when the icon comes off the nameplate")
 local function targetOnlyFollows()
     local cfg = ns.Config("overpower")
     cfg.showIcon, cfg.iconOnNameplate, cfg.targetOnly, cfg.anyMob = true, true, false, false
-    OpenPage()
-    local show, onPlate = Controls()
-    local targetOnly = CheckboxOnPage(Page(), L.TARGET_ONLY)
-    expect(targetOnly:GetChecked()).toBe(false)
-    mock.click(onPlate)
-    expect(targetOnly:GetChecked()).toBe(true)
-    mock.click(targetOnly) -- any mob, the player's choice
+    ns.OpenOptions("overpower")
+    expect(TargetOnly():GetChecked()).toBe(false)
+    Place(L.PLACE_SPOT)
+    expect(TargetOnly():GetChecked()).toBe(true)
+    mock.click(TargetOnly()) -- any mob, the player's choice
     expect(ns.TargetOnly()).toBe(false)
-    mock.click(targetOnly)
+    mock.click(TargetOnly())
     expect(ns.TargetOnly()).toBe(true)
-    mock.click(onPlate)
-    expect(targetOnly:GetChecked()).toBe(false)
-    mock.click(show)
-    expect(targetOnly:GetChecked()).toBe(true)
-    mock.click(show)
-    expect(targetOnly:GetChecked()).toBe(false)
+    Place(L.PLACE_PLATE)
+    expect(TargetOnly():GetChecked()).toBe(false)
+    Place(L.PLACE_NONE)
+    expect(TargetOnly():GetChecked()).toBe(true)
+    Place(L.PLACE_FALLBACK)
+    expect(TargetOnly():GetChecked()).toBe(false)
 end

@@ -1,0 +1,279 @@
+-- The Alerts tab's list: every alert with on/off, and for the abilities the
+-- sound, a play button and "Where it shows".
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@afterEach
+local function reset()
+    SettingsPanel:Hide()
+    _G["OverpowerAlertOverpowerIconFrame"]:Hide()
+    ns.SetProfile("Default")
+    ns.ResetProfile()
+end
+
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+local function TextOf(region)
+    if region.title and region.summary then return region.title:GetText() end
+    if region.label and region.label.GetText then return region.label:GetText() end
+    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
+    if region.GetText then return region:GetText() end
+end
+
+local function Current()
+    local found
+    Each(Panel(), function(region)
+        if not found and region.loaders and region:IsVisible() then found = region end
+    end)
+    return found
+end
+
+local function Find(text, root)
+    local found
+    Each(root or Current(), function(region)
+        if not found and TextOf(region) == text then found = region end
+    end)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+-- The row of the alert called `name`: the frame holding its name.
+local function Row(name)
+    local found
+    Each(Current(), function(region)
+        if not found and region.GetObjectType and region:GetObjectType() == "FontString"
+            and region:GetText() == name then found = region:GetParent() end
+    end)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+-- The row's controls, left to right: on/off, then its dropdowns and buttons.
+local function Controls(row)
+    local list = {}
+    for _, child in ipairs({ row:GetChildren() }) do
+        if child:IsShown() then list[#list + 1] = child end
+    end
+    table.sort(list, function(a, b) return a:GetLeft() < b:GetLeft() end)
+    return list
+end
+
+local function IsUnder(frame, root)
+    while frame do
+        if frame == root then return true end
+        frame = frame:GetParent()
+    end
+end
+
+-- Opens the dropdown and clicks its entry `label`.
+local function Choose(dd, label)
+    dd:OpenMenu()
+    local f = EnumerateFrames()
+    while f do
+        if f:IsVisible() and f:HasScript("OnClick") and f:GetScript("OnClick") and not IsUnder(f, Panel()) then
+            for _, region in ipairs({ f:GetRegions() }) do
+                if region.GetText and region:GetText() == label then
+                    mock.click(f)
+                    return
+                end
+            end
+        end
+        f = EnumerateFrames(f)
+    end
+    error("no menu entry " .. label)
+end
+
+-- An ability row's on/off, sound, play button, "Where it shows" and Settings.
+local function AbilityRow(name)
+    local c = Controls(Row(name))
+    expect(#c).toBe(5)
+    return c[1], c[2], c[3], c[4], c[5]
+end
+
+local function TargetLine()
+    local found
+    Each(Current(), function(region)
+        if region.GetText and (region:GetText() == L.TARGET_ONLY_NOW_ON or region:GetText() == L.TARGET_ONLY_NOW_OFF) then
+            found = region
+        end
+    end)
+    return found
+end
+
+@test("the list shows the four abilities, then the two reminders under their heading")
+local function rows()
+    ns.OpenOptions()
+    local tops = {}
+    for _, name in ipairs({ L.OVERPOWER, L.REVENGE, L.VICTORY_RUSH, L.EXECUTE, L.REMINDERS, L.BATTLE_SHOUT, L.WEAPON_ENHANCEMENT }) do
+        tops[#tops + 1] = Row(name):GetTop()
+    end
+    for i = 2, #tops do expect(tops[i] < tops[i - 1]).toBe(true) end
+end
+
+@test("with Overpower on the nameplate, My spot on its row moves the icon to its spot")
+local function mySpot()
+    local target = mock.unitOf("target")
+    target:showNameplate()
+    ns.OpenOptions()
+    local _, _, _, place = AbilityRow(L.OVERPOWER)
+    expect(ns.GetIconPlace("overpower")).toBe("fallback")
+    expect(place:GetText()).toBe(L.PLACE_FALLBACK_SHORT)
+    Choose(place, L.PLACE_SPOT)
+    local cfg = ns.Config("overpower")
+    expect(cfg.iconOnNameplate).toBe(false)
+    expect(place:GetText()).toBe(L.PLACE_SPOT)
+    ns.ShowIcon("overpower")
+    local icon = _G["OverpowerAlertOverpowerIconFrame"]
+    local _, anchor = icon:GetPoint(1)
+    expect(anchor == UIParent).toBe(true)
+end
+
+@test("each row's on/off sets that alert's enabled")
+local function onOff()
+    ns.OpenOptions()
+    for _, a in ipairs(ns.ABILITIES) do
+        local on = AbilityRow(a.name)
+        local before = ns.Config(a.key).enabled
+        mock.click(on)
+        expect(ns.Config(a.key).enabled).toBe(not before)
+    end
+    local shout = Controls(Row(L.BATTLE_SHOUT))[1]
+    mock.click(shout)
+    expect(ns.BattleShoutConfig().enabled).toBe(true)
+    local weapon = Controls(Row(L.WEAPON_ENHANCEMENT))[1]
+    mock.click(weapon)
+    expect(ns.WeaponEnhancementConfig().enabled).toBe(true)
+end
+
+@test("picking a sound on a row saves and plays it; the play button plays the saved sound")
+local function sound()
+    local played = {}
+    mock.stub(ns, "PlayAlertSound", function(key, sound)
+        played[#played + 1] = key .. ":" .. tostring(sound)
+    end)
+    ns.OpenOptions()
+    local _, dd, play = AbilityRow(L.REVENGE)
+    Choose(dd, L.SOUND_NONE)
+    expect(ns.Config("revenge").sound).toBe("NONE")
+    expect(played[#played]).toBe("revenge:NONE")
+    mock.click(play)
+    expect(played[#played]).toBe("revenge:nil")
+end
+
+@test("Custom on Revenge's row opens Revenge's page on the Sound card, with the file box showing")
+local function custom()
+    ns.OpenOptions()
+    local _, dd = AbilityRow(L.REVENGE)
+    Choose(dd, L.SOUND_CUSTOM_MENU)
+    expect(ns.Config("revenge").sound).toBe("CUSTOM")
+    expect(Find(L.ALL_ALERTS)).toBeVisible()
+    expect(Find(L.ALERT_SOUND)).toBeVisible()
+    expect(Find(L.CUSTOM_SOUND_LABEL)).toBeVisible()
+end
+
+@test("with icons grouped, My spot reads In the icon group, in the menu too")
+local function grouped()
+    ns.SetIconLayout("group")
+    ns.Config("revenge").iconOnNameplate = false
+    ns.OpenOptions()
+    local _, _, _, place = AbilityRow(L.REVENGE)
+    expect(place:GetText()).toBe(L.PLACE_SPOT_GROUP)
+    Choose(place, L.PLACE_FALLBACK_GROUP)
+    expect(ns.GetIconPlace("revenge")).toBe("fallback")
+    expect(place:GetText()).toBe(L.PLACE_FALLBACK_GROUP_SHORT)
+    ns.SetIconLayout("separate")
+end
+
+@test("off the nameplate, Overpower turns to only my target, and a line under its row says so")
+local function targetOnlyLine()
+    local cfg = ns.Config("overpower")
+    cfg.iconOnNameplate, cfg.targetOnly, cfg.anyMob = true, false, false
+    ns.OpenOptions()
+    expect(TargetLine() == nil or not TargetLine():IsVisible()).toBe(true)
+    local _, _, _, place = AbilityRow(L.OVERPOWER)
+    Choose(place, L.PLACE_SPOT)
+    expect(ns.TargetOnly()).toBe(true)
+    local line = TargetLine()
+    expect(line).toBeVisible()
+    expect(line:GetText()).toBe(L.TARGET_ONLY_NOW_ON)
+    -- Straight under Overpower's row, with Revenge's moved down below it.
+    expect(line:GetTop() <= Row(L.OVERPOWER):GetBottom()).toBe(true)
+    expect(Row(L.REVENGE):GetTop() <= line:GetBottom()).toBe(true)
+    -- Back on the nameplate, it's any mob again.
+    Choose(place, L.PLACE_PLATE)
+    expect(ns.TargetOnly()).toBe(false)
+    expect(line:GetText()).toBe(L.TARGET_ONLY_NOW_OFF)
+end
+
+@test("No icon from the nameplate shows the line too")
+local function noIconLine()
+    local cfg = ns.Config("overpower")
+    cfg.iconOnNameplate, cfg.targetOnly, cfg.anyMob = true, false, false
+    ns.OpenOptions()
+    local _, _, _, place = AbilityRow(L.OVERPOWER)
+    Choose(place, L.PLACE_NONE)
+    expect(ns.Config("overpower").showIcon).toBe(false)
+    expect(ns.TargetOnly()).toBe(true)
+    expect(TargetLine()).toBeVisible()
+end
+
+@test("with only my target already on, My spot shows no line")
+local function noLine()
+    local cfg = ns.Config("overpower")
+    cfg.iconOnNameplate, cfg.targetOnly = true, true
+    ns.OpenOptions()
+    local _, _, _, place = AbilityRow(L.OVERPOWER)
+    Choose(place, L.PLACE_SPOT)
+    expect(ns.TargetOnly()).toBe(true)
+    expect(TargetLine() == nil or not TargetLine():IsVisible()).toBe(true)
+end
+
+@test("the reminder rows have on/off and Settings only")
+local function reminderRows()
+    ns.OpenOptions()
+    for _, name in ipairs({ L.BATTLE_SHOUT, L.WEAPON_ENHANCEMENT }) do
+        local c = Controls(Row(name))
+        expect(#c).toBe(2)
+        expect(c[2]:GetText()).toBe(L.SETTINGS)
+    end
+end
+
+@test("the slash help at the bottom shows overpower|revenge as typed")
+local function slashHelp()
+    ns.OpenOptions()
+    local help
+    Each(Current(), function(region)
+        if region.GetText and region:GetText() == L.SLASH_HINT then help = region end
+    end)
+    expect(help).toBeVisible()
+    expect(L.SLASH_HINT:find("overpower||revenge", 1, true) ~= nil).toBe(true)
+    expect(help:GetTop() < Row(L.WEAPON_ENHANCEMENT):GetBottom()).toBe(true)
+end
+
+@test("a change on Revenge's page shows on its row back on the list")
+local function agrees()
+    ns.OpenOptions("revenge")
+    mock.click(Find(L.CARD_WHERE))
+    -- The Where card's only dropdown with a short name: "Where it shows".
+    local dd
+    Each(Current(), function(region)
+        if not dd and region.OverrideText and region:IsVisible() and region:GetText() == L.PLACE_SPOT then dd = region end
+    end)
+    Choose(dd, L.PLACE_BOTH)
+    mock.click(Find(L.ALL_ALERTS))
+    local _, _, _, place = AbilityRow(L.REVENGE)
+    expect(place:GetText()).toBe(L.PLACE_BOTH_SHORT)
+end

@@ -166,8 +166,8 @@ function UI.BuildGeneral(area)
 end
 
 --------------------------------------------------------------------------------
--- The profile dialog: one small window for naming a profile, confirming a
--- delete or reset, and showing or pasting an export string.
+-- The dialog: one small window for naming a profile, confirming a delete,
+-- reset or copy, and showing or pasting an export string.
 --------------------------------------------------------------------------------
 
 local dialog
@@ -316,6 +316,11 @@ local function OpenDialog(opts)
         d.name:SetFocus()
         d.name:HighlightText()
     end
+end
+UI.OpenDialog = OpenDialog -- for the alert pages' copy button
+
+function UI.CloseDialog()
+    if dialog then dialog:Hide() end
 end
 
 --------------------------------------------------------------------------------

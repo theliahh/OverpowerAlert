@@ -1,0 +1,159 @@
+-- Copying part of an ability's look to the others, from its page's cards.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@afterEach
+local function reset()
+    SettingsPanel:Hide()
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+end
+
+local function Each(root, fn)
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+local function OpenCard(key, title)
+    ns.OpenOptions(key)
+    local card
+    Each(Panel(), function(f)
+        if f.title and f.summary and f:IsVisible() and f.title:GetText() == title then card = f end
+    end)
+    mock.click(card)
+end
+
+-- The visible button reading `text`, or nil.
+local function Button(text)
+    local found
+    Each(Panel(), function(f)
+        if f:GetObjectType() == "Button" and not f.title and f:IsVisible() and f:GetText() == text then found = f end
+    end)
+    return found
+end
+
+local function CopyButton(title) return Button(L.COPY_CARD:format(title)) end
+
+local function Dialog() return _G["OverpowerAlertProfileDialog"] end
+
+-- Clicks the open card's copy button and confirms.
+local function Copy(title)
+    mock.click(CopyButton(title))
+    mock.click(Dialog().ok)
+end
+
+@test("Copy on the Icon card gives the others its look, but not where they show")
+local function icon()
+    local from = ns.Config("overpower")
+    from.iconSize, from.iconGlow = 100, "pixel"
+    from.rageEnabled, from.rageThreshold, from.rageColor = true, 45, { r = 1, g = 0, b = 0 }
+    ns.SetIconPlace("revenge", "spot")
+    ns.Config("revenge").iconPos = { "CENTER", "CENTER", 12, 34 }
+    OpenCard("overpower", L.CARD_ICON)
+    Copy(L.CARD_ICON)
+    for _, key in ipairs({ "revenge", "victoryrush", "execute" }) do
+        local cfg = ns.Config(key)
+        expect(cfg.iconSize).toBe(100)
+        expect(cfg.iconGlow).toBe("pixel")
+        expect(cfg.rageEnabled).toBe(true)
+        expect(cfg.rageThreshold).toBe(45)
+        expect(cfg.rageColor.r).toBe(1)
+        expect(cfg.rageColor == from.rageColor).toBe(false) -- not one shared table
+    end
+    expect(ns.GetIconPlace("revenge")).toBe("spot")
+    expect(ns.Config("revenge").iconPos[3]).toBe(12)
+    expect(_G["OverpowerAlertRevengeIconFrame"]:GetWidth()).toBe(100) -- applied straight away
+end
+
+@test("text, action bars and countdown copy their own settings only")
+local function parts()
+    local from, to = ns.Config("overpower"), ns.Config("revenge")
+    from.showText, from.textSize, from.customText = true, 48, "MINE"
+    from.barGlow, from.barGlowStyle = true, "pixel"
+    from.showCountdown, from.countdownSpot = true, "TOP"
+    to.customText = "THEIRS"
+    OpenCard("overpower", L.CARD_TEXT)
+    Copy(L.CARD_TEXT)
+    expect(to.showText).toBe(true)
+    expect(to.textSize).toBe(48)
+    expect(to.customText).toBe("THEIRS")
+    expect(to.barGlow).toBe(false)
+    OpenCard("overpower", L.CARD_BARS)
+    Copy(L.CARD_BARS)
+    expect(to.barGlow).toBe(true)
+    expect(to.barGlowStyle).toBe("pixel")
+    expect(to.showCountdown).toBe(false)
+    OpenCard("overpower", L.CARD_COUNTDOWN)
+    Copy(L.CARD_COUNTDOWN)
+    expect(to.showCountdown).toBe(true)
+    expect(to.countdownSpot).toBe("TOP")
+    expect(ns.Config("execute").showCountdown).toBe(false) -- it has none
+end
+
+@test("there's no copy button on When, Sound and Where, or with no icon")
+local function noButton()
+    for _, title in ipairs({ L.CARD_WHEN, L.CARD_SOUND, L.CARD_WHERE }) do
+        OpenCard("overpower", title)
+        expect(CopyButton(title)).toBe(nil)
+    end
+    ns.SetIconPlace("overpower", "none")
+    OpenCard("overpower", L.CARD_ICON)
+    expect(CopyButton(L.CARD_ICON)).toBe(nil)
+end
+
+@test("nothing is copied until the pop-up is confirmed, and it names what changes")
+local function confirm()
+    ns.Config("overpower").iconSize = 100
+    OpenCard("overpower", L.CARD_ICON)
+    mock.click(CopyButton(L.CARD_ICON))
+    expect(Dialog()).toBeVisible()
+    expect(ns.Config("revenge").iconSize).toBe(64)
+    local others = L.LIST_AND:format(L.REVENGE .. ", " .. L.VICTORY_RUSH, L.EXECUTE)
+    expect(Dialog().message:GetText()).toBe(
+        L.COPY_CARD_CONFIRM:format(L.OVERPOWER, L.CARD_ICON, others) .. " " .. L.COPY_ICON_HINT)
+    mock.click(Dialog().cancel)
+    expect(Dialog():IsShown()).toBe(false)
+    expect(ns.Config("revenge").iconSize).toBe(64)
+    Copy(L.CARD_ICON)
+    expect(Dialog():IsShown()).toBe(false)
+    expect(ns.Config("revenge").iconSize).toBe(100)
+end
+
+@test("leaving the page or switching profile closes the pop-up")
+local function leaving()
+    ns.NewProfile("Other")
+    ns.SetProfile("Default")
+    OpenCard("overpower", L.CARD_ICON)
+    mock.click(CopyButton(L.CARD_ICON))
+    ns.SetProfile("Other")
+    expect(Dialog():IsShown()).toBe(false)
+    mock.click(CopyButton(L.CARD_ICON))
+    ns.OpenOptions("revenge")
+    expect(Dialog():IsShown()).toBe(false)
+end
+
+@test("the button fits beside the header for every ability")
+local function header()
+    for _, ability in ipairs(ns.ABILITIES) do
+        OpenCard(ability.key, L.CARD_BARS)
+        local b = CopyButton(L.CARD_BARS)
+        expect(b:GetTextWidth() < b:GetWidth() - 10).toBe(true)
+        local on
+        Each(Panel(), function(f)
+            if f.label and f:IsVisible() and f.label:GetText() == L.ENABLED then on = f end
+        end)
+        expect(on.label:GetRight() < b:GetLeft()).toBe(true)
+    end
+end

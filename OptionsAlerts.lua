@@ -127,6 +127,46 @@ local function BuildHeader(view, name, description, cfg, back, after)
     return on
 end
 
+-- At the top right of an ability's page: copies the open card's settings to
+-- the other abilities, for the cards about looks (ns.CopyLook), once confirmed.
+local COPY_NOTES = { icon = L.COPY_ICON_HINT, text = L.COPY_TEXT_HINT }
+local function BuildCopyButton(view, ability, iconOn)
+    local strip = view.strip
+    local b = UI.Button(view, "", 200)
+    b:SetPoint("TOPRIGHT", -12, -6)
+
+    local function Update()
+        local part = strip.selected
+        local targets = part and ns.CopyLookTargets(ability.key, part)
+        -- With no icon, its card has no settings to copy.
+        b:SetShown(targets ~= nil and (part ~= "icon" or iconOn()))
+        if not targets then return end
+        b:SetText(L.COPY_CARD:format(strip.Title(part)))
+    end
+
+    b:SetScript("OnClick", function()
+        local part, names = strip.selected, {}
+        for _, target in ipairs(ns.CopyLookTargets(ability.key, part)) do names[#names + 1] = target.name end
+        local last = table.remove(names) -- there are always at least two
+        local list = L.LIST_AND:format(table.concat(names, ", "), last)
+        local note = COPY_NOTES[part]
+        UI.OpenDialog({
+            title = L.COPY_CARD:format(strip.Title(part)),
+            message = L.COPY_CARD_CONFIRM:format(ability.name, strip.Title(part), list)
+                .. (note and " " .. note or ""),
+            okText = L.COPY_CARD_OK,
+            onOK = function()
+                ns.CopyLook(ability.key, part)
+                return true
+            end,
+        })
+    end)
+    -- Leaving the page, or a profile switch reloading it, cancels.
+    view:HookScript("OnHide", function() UI.CloseDialog() end)
+    strip.onSelect = Update
+    UI.OnChange(b, Update)
+end
+
 -- An ability's page: When, Sound, Icon, Where, Text, Action bars and
 -- Countdown (not Execute). `back` returns to the list.
 local function BuildAbilityPage(area, ability, back)
@@ -524,6 +564,7 @@ local function BuildAbilityPage(area, ability, back)
     end
 
     view.strip = UI.CardStrip(view, cards, STRIP_TOP)
+    BuildCopyButton(view, ability, iconOn)
     return view
 end
 

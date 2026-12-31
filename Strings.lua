@@ -90,6 +90,13 @@ L.CARD_COUNTDOWN = "Countdown"
 L.CARD_ALERTS = "Alerts"
 L.CARD_REMINDERS = "Reminders"
 L.CARD_FONT = "Font"
+L.COPY_CARD = "Copy %s to others"              -- %s: the open card's name
+L.COPY_CARD_OK = "Copy"
+L.LIST_AND = "%s and %s"                       -- the end of a list: "Revenge, Victory Rush and Execute"
+-- %s: ability name, card name, names of the abilities changed
+L.COPY_CARD_CONFIRM = "Copy %s's %s settings to %s? This replaces their own and can't be undone."
+L.COPY_ICON_HINT = "Where each icon shows doesn't change."
+L.COPY_TEXT_HINT = "Your own text and where each text shows don't change."
 L.NO_STANCE = "No stance"
 L.ALL_STANCES = "All stances"
 L.STANCE_COUNT = "%d stances"                   -- %d: 2 or more

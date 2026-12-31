@@ -804,6 +804,43 @@ function ns.Config(abilityKey)
     return active[abilityKey]
 end
 
+-- The settings that make up each part of an ability's look, by its card in
+-- the options. What belongs to one ability isn't here: its stances and sound,
+-- where its text and icon go, and the player's own text.
+local LOOK_PARTS = {
+    icon = { "iconSize", "iconGlow", "tintNoRage", "rageEnabled", "rageThreshold", "rageLook", "rageColor" },
+    text = { "showText", "textSize" },
+    bars = { "barGlow", "barGlowStyle" },
+    countdown = { "showCountdown", "countdownSpot", "countdownAutoSize", "countdownSize" },
+}
+
+-- The abilities `part` of this one's look can be copied to: every other one,
+-- apart from Execute for the countdown, which it doesn't have. Nil for a card
+-- that isn't part of the look.
+function ns.CopyLookTargets(abilityKey, part)
+    if not LOOK_PARTS[part] then return nil end
+    local targets = {}
+    for _, ability in ipairs(ns.ABILITIES) do
+        if ability.key ~= abilityKey and not (part == "countdown" and ability.untimed) then
+            targets[#targets + 1] = ability
+        end
+    end
+    return targets
+end
+
+-- Copies `part` of the ability's look to the others, over their own.
+function ns.CopyLook(abilityKey, part)
+    local from = active[abilityKey]
+    for _, ability in ipairs(ns.CopyLookTargets(abilityKey, part) or {}) do
+        local cfg = active[ability.key]
+        for _, k in ipairs(LOOK_PARTS[part]) do
+            cfg[k] = DeepCopy(from[k]) -- a colour of its own, not a shared one
+        end
+        ns.ApplyTextStyle(ability.key)
+        ns.ApplyIconStyle(ability.key)
+    end
+end
+
 -- Whether the ability's icon goes on a nameplate, marking the mob it's for.
 local function OnNameplate(cfg)
     return cfg.iconOnNameplate and cfg.showIcon

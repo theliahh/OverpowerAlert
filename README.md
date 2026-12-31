@@ -60,6 +60,8 @@ Overpower's **Only alert when your target dodged** depends on where its icon is 
 
 Inside a card, a feature's own settings show only while it's turned on (the on-screen text, the rage threshold, the action bar glow and the countdown). Turning one off keeps its settings for next time. Hover a setting to see more about it.
 
+**Copy ... to others**, at the top right while the Icon, Text, Action bars or Countdown card is open, gives the other abilities the same settings as that card. It doesn't change where their icons and text show, or your own text. It asks first, naming the abilities it will change, because their own settings are replaced and there's no undo. Execute has no countdown, so that one skips it.
+
 - **When:**
   - **Alert in:** the stances to alert in (see above).
   - **Alert even while on cooldown** (off by default, not Execute): alerts as soon as the opening is up, even if the ability is on cooldown. Until it's ready, the icon is greyed out with a cooldown swipe and no glow.

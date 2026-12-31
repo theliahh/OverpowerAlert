@@ -329,7 +329,8 @@ local CARD_HEIGHT, CARD_GAP, CARD_MAX_WIDTH = 40, 4, 160
 
 -- `cards`: { key, title, summary, build, full } each. summary() is the value
 -- on the card; hovering it shows full(), for a summary that's shortened.
--- `top`: pixels down `parent`.
+-- `top`: pixels down `parent`. Set strip.onSelect to a function to have it
+-- called with the key of each card opened.
 function UI.CardStrip(parent, cards, top)
     local strip = { cards = cards, buttons = {}, bodies = {} }
 
@@ -407,6 +408,13 @@ function UI.CardStrip(parent, cards, top)
             local on = b.key == key
             for _, t in ipairs(b.selectedLook) do t:SetShown(on) end
             strip.bodies[b.key]:SetShown(on)
+        end
+        if strip.onSelect then strip.onSelect(key) end
+    end
+
+    function strip.Title(key)
+        for _, card in ipairs(cards) do
+            if card.key == key then return card.title end
         end
     end
 

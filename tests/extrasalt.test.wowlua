@@ -1,6 +1,5 @@
 -- On a character that isn't a warrior the addon loads and its options exist,
--- but the Extras reminders are never built. Their settings must still be
--- safe to use.
+-- but the reminders are never built. Their settings must still be safe to use.
 import test, expect, config from "wowlua:test"
 import * as mock from "wowlua:mock"
 
@@ -17,21 +16,27 @@ local function Find(text)
     end
 end
 
-@test("switching profile and using the Extras tab raise no error")
+@test("switching profile and using the reminder pages raise no error")
 local function noErrors()
     ns.NewProfile("Alt")
     ns.SetProfile("Default")
     ns.ResetProfile()
     ns.ApplySettings()
-    ns.OpenOptions()
-    local tab = Find(L.EXTRAS)
-    expect(tab ~= nil).toBe(true)
-    mock.click(tab)
     ns.BattleShoutConfig().enabled = true
-    ns.RefreshOptions()
-    mock.click(Find(L.PREVIEW))
-    mock.click(Find(L.RESET_POSITION))
-    mock.click(Find(L.UNLOCK_ICON))
+    for _, key in ipairs({ "battleShout", "weaponEnhancement" }) do
+        ns.OpenOptions(key)
+        local icon
+        local f = EnumerateFrames()
+        while f do
+            if f.title and f.summary and f.title:GetText() == L.CARD_ICON and f:IsVisible() then icon = f end
+            f = EnumerateFrames(f)
+        end
+        mock.click(icon)
+        ns.RefreshOptions()
+        mock.click(Find(L.PREVIEW))
+        mock.click(Find(L.RESET_POSITION))
+        mock.click(Find(L.UNLOCK_ICON))
+    end
     expect(#mock.errors()).toBe(0)
     ns.DeleteProfile("Alt")
 end

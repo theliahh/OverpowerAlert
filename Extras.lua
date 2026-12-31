@@ -1,10 +1,10 @@
 local ADDON_NAME, ns = ...
 local L = ns.L -- all text lives in Strings.lua
 
--- Extras tab: reminders that aren't procs. Each is an icon that stays up while
+-- Reminders that aren't procs. Each is an icon that stays up while
 -- its condition holds, rather than an alert that fades out, so these icons are
 -- separate from Display.lua's ability elements. Both can be unlocked to move,
--- reset and previewed from the Extras tab; positions and sizes live in the
+-- reset and previewed from their options pages; positions and sizes live in the
 -- profile (ns.BattleShoutConfig, ns.WeaponEnhancementConfig).
 --
 -- A middle-click dismisses a reminder: it stays hidden until a fight that
@@ -15,7 +15,7 @@ local L = ns.L -- all text lives in Strings.lua
 -- raid, battleground or arena.
 
 local TICK = 0.5         -- seconds between re-checks of time-based changes
-local PREVIEW_TIME = 3   -- seconds a preview stays up
+local PREVIEW_TIME = 3   -- seconds a preview stays up, unless held
 local TIMER_TICK = 0.1   -- seconds between redraws of a countdown
 local SAMPLE_LEFT = 25   -- seconds a preview or unlocked icon's countdown shows
 -- Reminders stay up for long stretches, so they sit under the game's windows
@@ -64,7 +64,7 @@ local function SetGlow(icon, style)
 end
 
 --------------------------------------------------------------------------------
--- Grouped (Extras tab, "iconLayout" = "group"): the reminder icons that are up
+-- Grouped (General tab, Reminders card; "iconLayout" = "group"): the reminder icons that are up
 -- sit in one row or column from the group's spot, like the proc icons' group
 -- but with a spot and settings of their own (ns.ExtrasConfig). They're in the
 -- order they came up and close up when one goes. While unlocked, a
@@ -194,7 +194,8 @@ local function FormatLeft(left)
 end
 
 -- Draws the countdown to `icon.timerEnds` (a GetTime(); nil: none). Unlocked,
--- it shows a sample to place the icon by.
+-- it shows a sample to place the icon by. A preview's sample starts over
+-- when it runs out.
 local function ShowTimeLeft(icon)
     local fs = icon.timer
     if not fs then return end
@@ -203,6 +204,7 @@ local function ShowTimeLeft(icon)
         text = FormatLeft(SAMPLE_LEFT)
     elseif icon.timerEnds then
         local left = icon.timerEnds - GetTime()
+        if left <= 0 and GetTime() < icon.previewUntil then left = left % SAMPLE_LEFT end
         if left > 0 then text = FormatLeft(left) end
     end
     if text then fs:SetText(text) end
@@ -211,6 +213,16 @@ end
 
 local function Previewing(icon)
     return GetTime() < icon.previewUntil
+end
+
+-- A preview sits over the options window (FULLSCREEN_DIALOG, as when
+-- unlocked), then goes back under the game's windows. A protected button
+-- can't change in combat; PLAYER_REGEN_ENABLED's update puts it back.
+local function RaiseForPreview(icon, on)
+    if icon.raised == on then return end
+    if icon.protected and InCombatLockdown() then return end
+    icon.raised = on
+    icon.frame:SetFrameStrata(on and "FULLSCREEN_DIALOG" or STRATA)
 end
 
 -- Middle-click. A Weapon Enhancement button can't hide in combat, but it's
@@ -243,6 +255,16 @@ end
 -- defaultX/Y (offset from the screen centre), config (returns its settings),
 -- template (a secure template makes it a protected button), timer (true:
 -- it can show a countdown).
+-- Ends a drag and saves where it got to. Locking does this too: combat locks
+-- in mid-drag, and a protected button can't be stopped once it has started.
+local function FinishDrag(icon)
+    if not icon.dragging then return end
+    icon.dragging = false
+    icon.frame:StopMovingOrSizing()
+    local point, _, relPoint, x, y = icon.frame:GetPoint(1)
+    icon.config().iconPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
+end
+
 local function CreateIcon(opts)
     local protected = opts.template ~= nil
     local f = CreateFrame(protected and "Button" or "Frame", opts.name, UIParent, opts.template)
@@ -256,7 +278,7 @@ local function CreateIcon(opts)
     local icon = {
         key = opts.key, frame = f, config = opts.config, protected = protected,
         defaultX = opts.defaultX, defaultY = opts.defaultY,
-        unlocked = false, previewUntil = 0,
+        unlocked = false, previewUntil = 0, previewFrom = 0,
         dismissed = false, foughtSince = false, -- see Dismiss
     }
 
@@ -279,9 +301,8 @@ local function CreateIcon(opts)
 
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", f, "BOTTOM", 0, -8)
-    hint:SetText(L.MOVE_ICON_HINT:format(opts.label))
     hint:Hide()
-    icon.hint = hint
+    icon.hint, icon.label, icon.shortLabel = hint, opts.label, opts.shortLabel
 
     if opts.timer then
         -- On a layer of its own so it sits above any glow.
@@ -304,16 +325,13 @@ local function CreateIcon(opts)
     end
 
     f:SetScript("OnDragStart", function(self)
-        if icon.unlocked and not (icon.protected and InCombatLockdown()) then self:StartMoving() end
+        if not icon.unlocked or icon.protected and InCombatLockdown() then return end
+        icon.dragging = true
+        self:StartMoving()
     end)
-    f:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        if not icon.unlocked then return end
-        local point, _, relPoint, x, y = self:GetPoint(1)
-        icon.config().iconPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
-    end)
+    f:SetScript("OnDragStop", function() FinishDrag(icon) end)
     f:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" and icon.unlocked then ns.SetExtrasUnlocked(icon.key, false) end
+        if button == "RightButton" and icon.unlocked and not ns.arranging then ns.SetExtrasUnlocked(icon.key, false) end
         if button == "MiddleButton" then Dismiss(icon) end
     end)
     if not protected then
@@ -455,9 +473,10 @@ local function UpdateBattleShout()
     local icon = icons.battleShout
     if not icon or icon.unlocked then return end
     local f, cfg = icon.frame, ns.BattleShoutConfig()
+    RaiseForPreview(icon, Previewing(icon))
     if Previewing(icon) then
         icon.texture:SetDesaturated(false)
-        icon.timerEnds = icon.previewUntil + SAMPLE_LEFT - PREVIEW_TIME
+        icon.timerEnds = icon.previewFrom + SAMPLE_LEFT
         f:Show()
         SetGlow(icon, cfg.glow)
         ShowTimeLeft(icon)
@@ -651,6 +670,7 @@ local function UpdateWeaponEnhancement()
     local icon = icons.weaponEnhancement
     if not icon or icon.unlocked or InCombatLockdown() then return end
     local f = icon.frame
+    RaiseForPreview(icon, Previewing(icon))
     if Previewing(icon) then
         ShowPlaceholder(icon)
         f:Show()
@@ -679,6 +699,7 @@ end
 local function SetupWeaponEnhancement()
     local icon = CreateIcon({
         key = "weaponEnhancement", name = "OverpowerAlertWeaponEnhancementButton", label = L.WEAPON_ENHANCEMENT,
+        shortLabel = L.ARRANGE_WEAPON,
         defaultX = 0, defaultY = -150, config = ns.WeaponEnhancementConfig,
         template = "SecureActionButtonTemplate",
     })
@@ -715,7 +736,7 @@ local function UpdateAll()
     UpdateWeaponEnhancement()
 end
 
--- Settings changed (Extras tab, profile switch): sizes, positions, looks.
+-- Settings changed (options window, profile switch): sizes, positions, looks.
 function ns.ApplyExtras()
     if not ready then return end
     ApplyGroupPosition()
@@ -730,12 +751,20 @@ function ns.ApplyExtras()
 end
 
 --------------------------------------------------------------------------------
--- Moving and previewing (Extras tab). Grouped, unlocking or resetting any
+-- Moving and previewing (options window). Grouped, unlocking or resetting any
 -- reminder (or "group") moves the whole group.
 --------------------------------------------------------------------------------
 
 local function Notify(key, value)
     if ns.OnExtrasUnlockChanged then ns.OnExtrasUnlockChanged(key, value) end
+end
+
+local function FinishGroupDrag()
+    if not group.dragging then return end
+    group.dragging = false
+    group.anchor:StopMovingOrSizing()
+    local point, _, relPoint, x, y = group.anchor:GetPoint(1)
+    ns.ExtrasConfig().groupPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
 end
 
 local function SetGroupUnlocked(value)
@@ -746,7 +775,9 @@ local function SetGroupUnlocked(value)
         ns.Print(L.EXTRAS_GROUP_COMBAT_LOCKED)
         return
     end
+    FinishGroupDrag()
     group.unlocked = value
+    group.hint:SetText(ns.arranging and L.REMINDERS or L.MOVE_EXTRAS_GROUP_HINT)
     group.handle:SetShown(value)
     for _, icon in ipairs(ORDER) do
         -- Show every reminder that's on, so the layout can be seen. They're
@@ -754,7 +785,7 @@ local function SetGroupUnlocked(value)
         local show = value and icon.config().enabled or false
         if show or icon.unlocked then
             icon.unlocked = show
-            icon.previewUntil = 0
+            icon.previewUntil, icon.raised = 0, false
             local f = icon.frame
             f:EnableMouse(not show and icon.protected)
             f:SetFrameStrata(show and "FULLSCREEN_DIALOG" or STRATA)
@@ -779,14 +810,16 @@ local function SetIconUnlocked(icon, value)
         ns.Print(L.EXTRAS_COMBAT_LOCKED)
         return
     end
+    FinishDrag(icon)
     icon.unlocked = value
-    icon.previewUntil = 0
+    icon.previewUntil, icon.raised = 0, false
     local f = icon.frame
     f:EnableMouse(value or icon.protected)
     -- The options window would sit over us and catch the drag. Sit above it
     -- while unlocked.
     f:SetFrameStrata(value and "FULLSCREEN_DIALOG" or STRATA)
     icon.bg:SetShown(value)
+    icon.hint:SetText(ns.arranging and icon.shortLabel or L.MOVE_ICON_HINT:format(icon.label))
     icon.hint:SetShown(value)
     if icon.onUnlock then icon.onUnlock(value) end
     ShowTimeLeft(icon)
@@ -866,31 +899,42 @@ local function CreateGroup()
     bg:SetColorTexture(0, 0.5, 1, 0.35)
     local hint = handle:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", handle, "BOTTOM", 0, -4)
-    hint:SetText(L.MOVE_EXTRAS_GROUP_HINT)
+    group.hint = hint
 
     handle:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then SetGroupUnlocked(false) end
+        if button == "RightButton" and not ns.arranging then SetGroupUnlocked(false) end
     end)
     handle:SetScript("OnDragStart", function()
-        if not InCombatLockdown() then anchor:StartMoving() end
+        if InCombatLockdown() then return end
+        group.dragging = true
+        anchor:StartMoving()
     end)
-    handle:SetScript("OnDragStop", function()
-        anchor:StopMovingOrSizing()
-        local point, _, relPoint, x, y = anchor:GetPoint(1)
-        ns.ExtrasConfig().groupPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
-    end)
+    handle:SetScript("OnDragStop", FinishGroupDrag)
     ApplyGroupPosition()
 end
 
-function ns.PreviewExtras(key)
+-- `hold`: it stays up until ns.EndExtrasPreviews (the options window closes,
+-- or another tab, page or card opens) or combat starts.
+function ns.PreviewExtras(key, hold)
     local icon = icons[key]
     if not icon or icon.unlocked or group.unlocked then return end
     if icon.protected and InCombatLockdown() then
         ns.Print(L.EXTRAS_COMBAT_LOCKED)
         return
     end
-    icon.previewUntil = GetTime() + PREVIEW_TIME
+    icon.previewFrom = GetTime()
+    icon.previewUntil = hold and math.huge or GetTime() + PREVIEW_TIME
     UpdateAll()
+end
+
+function ns.EndExtrasPreviews()
+    local any = false
+    for _, icon in ipairs(ORDER) do
+        if icon.previewUntil > GetTime() then
+            icon.previewUntil, any = 0, true
+        end
+    end
+    if any then UpdateAll() end
 end
 
 --------------------------------------------------------------------------------
@@ -957,6 +1001,7 @@ function ns.InitExtras()
     CreateGroup()
     CreateIcon({
         key = "battleShout", name = "OverpowerAlertBattleShoutFrame", label = L.BATTLE_SHOUT,
+        shortLabel = L.ARRANGE_SHOUT,
         defaultX = -60, defaultY = -150, config = ns.BattleShoutConfig, timer = true,
     })
     local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(BATTLE_SHOUT_RANKS[#BATTLE_SHOUT_RANKS])

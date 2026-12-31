@@ -439,12 +439,13 @@ function ns.PlayAlertSound(abilityKey, key, isAlert)
 end
 
 -- Sound, text and icon, as configured. Always plays (used by alerts and /opa
--- test). `isAlert` is set for a real alert (see ns.PlayAlertSound).
+-- test). `isAlert` is set for a real alert (see ns.PlayAlertSound); anything
+-- else is a preview, shown over the options window.
 function ns.PreviewAlert(abilityKey, isAlert)
     local cfg = ns.Config(abilityKey)
     ns.PlayAlertSound(abilityKey, nil, isAlert)
-    if cfg.showText and ns.ShowText then ns.ShowText(abilityKey) end
-    if cfg.showIcon and ns.ShowIcon then ns.ShowIcon(abilityKey) end
+    if cfg.showText and ns.ShowText then ns.ShowText(abilityKey, not isAlert) end
+    if cfg.showIcon and ns.ShowIcon then ns.ShowIcon(abilityKey, not isAlert) end
 end
 
 --------------------------------------------------------------------------------
@@ -491,7 +492,7 @@ local GENERAL_DEFAULTS = {
     combatOnly = false, -- alerts only in combat; they hide when it ends
 }
 
--- The Extras tab's own icon layout, kept apart from the proc icons' group
+-- The reminders' own icon layout, kept apart from the proc icons' group
 -- (position "groupPos" aside).
 local EXTRAS_DEFAULTS = {
     iconLayout = "separate", -- or "group": side by side, growing from one spot
@@ -501,7 +502,7 @@ local EXTRAS_DEFAULTS = {
     hideOutsideInstances = false, -- every reminder hides outside dungeons, raids, battlegrounds, arenas
 }
 
--- The Extras tab's reminders and their defaults (positions aside). Both start
+-- The reminders and their defaults (positions aside). Both start
 -- off, so players who update don't see new icons appear.
 local BATTLE_SHOUT_DEFAULTS = {
     enabled = false,
@@ -803,6 +804,43 @@ function ns.Config(abilityKey)
     return active[abilityKey]
 end
 
+-- The settings that make up each part of an ability's look, by its card in
+-- the options. What belongs to one ability isn't here: its stances and sound,
+-- where its text and icon go, and the player's own text.
+local LOOK_PARTS = {
+    icon = { "iconSize", "iconGlow", "tintNoRage", "rageEnabled", "rageThreshold", "rageLook", "rageColor" },
+    text = { "showText", "textSize" },
+    bars = { "barGlow", "barGlowStyle" },
+    countdown = { "showCountdown", "countdownSpot", "countdownAutoSize", "countdownSize" },
+}
+
+-- The abilities `part` of this one's look can be copied to: every other one,
+-- apart from Execute for the countdown, which it doesn't have. Nil for a card
+-- that isn't part of the look.
+function ns.CopyLookTargets(abilityKey, part)
+    if not LOOK_PARTS[part] then return nil end
+    local targets = {}
+    for _, ability in ipairs(ns.ABILITIES) do
+        if ability.key ~= abilityKey and not (part == "countdown" and ability.untimed) then
+            targets[#targets + 1] = ability
+        end
+    end
+    return targets
+end
+
+-- Copies `part` of the ability's look to the others, over their own.
+function ns.CopyLook(abilityKey, part)
+    local from = active[abilityKey]
+    for _, ability in ipairs(ns.CopyLookTargets(abilityKey, part) or {}) do
+        local cfg = active[ability.key]
+        for _, k in ipairs(LOOK_PARTS[part]) do
+            cfg[k] = DeepCopy(from[k]) -- a colour of its own, not a shared one
+        end
+        ns.ApplyTextStyle(ability.key)
+        ns.ApplyIconStyle(ability.key)
+    end
+end
+
 -- Whether the ability's icon goes on a nameplate, marking the mob it's for.
 local function OnNameplate(cfg)
     return cfg.iconOnNameplate and cfg.showIcon
@@ -832,7 +870,7 @@ function ns.General()
     return active.general
 end
 
--- The Extras tab's settings, from the active profile: its icon layout, then
+-- The reminders' settings, from the active profile: their icon layout, then
 -- each reminder's.
 function ns.ExtrasConfig()
     return active.extras
@@ -853,6 +891,9 @@ end
 local function Reapply(refresh)
     local name = ResolveName()
     local profile = db.profiles[name]
+    -- While the old profile is still the one in use: what's unlocked, dragged
+    -- or half-typed belongs to it.
+    if profile ~= active and ns.BeforeProfileChange then ns.BeforeProfileChange() end
     activeName = name
     if profile == active then
         if refresh and ns.RefreshOptions then ns.RefreshOptions() end
@@ -995,8 +1036,7 @@ end
 
 -- Puts the active profile back to default settings.
 function ns.ResetProfile()
-    db.profiles[activeName] = NormalizeProfile({})
-    active = nil -- so Reapply applies it
+    db.profiles[activeName] = NormalizeProfile({}) -- a new table, so Reapply applies it
     Reapply()
     return true
 end
@@ -2222,6 +2262,13 @@ local ABILITY_ALIASES = {
     ex = "execute", exe = "execute", execute = "execute",
 }
 
+-- The reminders' names, only for opening their pages (/opa shout): test,
+-- toggle, unlock and lock take abilities only.
+local REMINDER_ALIASES = {
+    shout = "battleShout", battleshout = "battleShout",
+    weapon = "weaponEnhancement", weaponenhancement = "weaponEnhancement",
+}
+
 local function Print(text)
     print("|cffff6619" .. L.ADDON_TITLE .. "|r " .. text)
 end
@@ -2265,6 +2312,7 @@ SlashCmdList.OVERPOWERALERT = function(msg)
     elseif cmd == "unlock" or cmd == "move" then
         ns.SetUnlocked(abilityKey, nil, true)
     elseif cmd == "lock" then
+        if not abilityKey and ns.StopArranging then ns.StopArranging() end
         ns.SetUnlocked(abilityKey, nil, false)
     elseif cmd == "probe" then -- TEMPORARY, see the probe below
         ns.ToggleProbe()
@@ -2273,7 +2321,8 @@ SlashCmdList.OVERPOWERALERT = function(msg)
     elseif cmd == "btprobe" then -- TEMPORARY, see the Bloodthrill probe below
         ns.ToggleBloodthrillProbe()
     elseif ns.OpenOptions then
-        ns.OpenOptions()
+        -- An alert's name opens its page; anything else, the list.
+        ns.OpenOptions(ABILITY_ALIASES[cmd] or REMINDER_ALIASES[cmd])
     end
 end
 

@@ -1,0 +1,144 @@
+-- Nothing in the options window scrolls, so everything has to fit in it.
+-- With every feature on, each tab, page and card stays inside the window.
+-- A new setting that makes a card too tall fails here.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@beforeEach
+local function everythingOn()
+    for _, ability in ipairs(ns.ABILITIES) do
+        local cfg = ns.Config(ability.key)
+        cfg.enabled, cfg.showText, cfg.customText = true, true, "A LONGER TEXT OF MY OWN"
+        cfg.sound, cfg.customSound = "CUSTOM", "Interface\\AddOns\\OverpowerAlert\\Sounds\\alert.ogg"
+        cfg.showIcon, cfg.iconOnNameplate, cfg.nameplateBoth = true, true, true
+        cfg.rageEnabled, cfg.rageLook = true, "tint"
+        cfg.barGlow = true
+        cfg.showCountdown, cfg.countdownAutoSize = true, false
+        for key in pairs(cfg.stances) do cfg.stances[key] = true end
+    end
+    ns.BattleShoutConfig().enabled = true
+    ns.BattleShoutConfig().countdownAutoSize = false
+    ns.WeaponEnhancementConfig().enabled = true
+    ns.General().iconLayout = "group"
+    ns.ExtrasConfig().iconLayout = "group"
+end
+
+@afterEach
+local function reset()
+    SettingsPanel:Hide()
+    ns.SetIconLayout("separate")
+    ns.SetExtrasLayout("separate")
+    ns.ResetProfile()
+end
+
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+-- Every visible region under the window lies inside it. `where` names the
+-- view and card in a failure.
+local function Fits(where)
+    local panel = Panel()
+    local left, right, top, bottom = panel:GetLeft(), panel:GetRight(), panel:GetTop(), panel:GetBottom()
+    Each(panel, function(region)
+        if region:IsVisible() and region:GetLeft() and region:GetWidth() > 0 and region:GetHeight() > 0 then
+            local inside = region:GetLeft() >= left - 0.5 and region:GetRight() <= right + 0.5
+                and region:GetTop() <= top + 0.5 and region:GetBottom() >= bottom - 0.5
+            if not inside then
+                local text = region.GetText and region:GetText() or region:GetObjectType()
+                error(("%s: %s runs outside the window"):format(where, tostring(text)))
+            end
+        end
+    end)
+end
+
+local function Cards()
+    local list = {}
+    Each(Panel(), function(region)
+        if region.title and region.summary and region:IsVisible() then list[#list + 1] = region end
+    end)
+    return list
+end
+
+-- Opens each card of what's showing in turn, checking each.
+local function EachCardFits(where)
+    Fits(where)
+    for _, card in ipairs(Cards()) do
+        mock.click(card)
+        Fits(where .. ", " .. card.title:GetText())
+    end
+end
+
+@test("with everything on, each of Overpower's seven cards fits")
+local function overpower()
+    ns.OpenOptions("overpower")
+    expect(#Cards()).toBe(7)
+    EachCardFits(L.OVERPOWER)
+end
+
+@test("with everything on, every card of every other alert fits, reminders included")
+local function others()
+    for _, key in ipairs({ "revenge", "victoryrush", "execute", "battleShout", "weaponEnhancement" }) do
+        ns.OpenOptions(key)
+        EachCardFits(key)
+    end
+end
+
+@test("the General tab's three cards and the Profiles tab fit")
+local function generalAndProfiles()
+    ns.OpenOptions()
+    for _, tab in ipairs({ L.GENERAL, L.PROFILES }) do
+        for _, child in ipairs({ Panel():GetChildren() }) do
+            if child.GetText and child:GetText() == tab then mock.click(child) end
+        end
+        EachCardFits(tab)
+    end
+end
+
+@test("the list fits with all six rows, the target-only line and the slash help")
+local function list()
+    ns.OpenOptions()
+    -- Overpower's row: on the nameplate to Fixed Location shows the line.
+    local cfg = ns.Config("overpower")
+    cfg.nameplateBoth, cfg.targetOnly, cfg.anyMob = false, false, false
+    ns.RefreshOptions()
+    local place
+    Each(Panel(), function(region)
+        if not place and region.OverrideText and region:IsVisible() and region:GetText() == L.PLACE_FALLBACK_GROUP_SHORT then
+            place = region
+        end
+    end)
+    expect(place ~= nil).toBe(true)
+    place:OpenMenu()
+    local f = EnumerateFrames()
+    while f do
+        if f:IsVisible() and f:HasScript("OnClick") and f:GetScript("OnClick") then
+            for _, region in ipairs({ f:GetRegions() }) do
+                if region.GetText and region:GetText() == L.PLACE_SPOT_GROUP then mock.click(f) end
+            end
+        end
+        f = EnumerateFrames(f)
+    end
+    local line
+    Each(Panel(), function(region)
+        if region.GetText and region:GetText() == L.TARGET_ONLY_NOW_ON then line = region end
+    end)
+    expect(line).toBeVisible()
+    local slash
+    Each(Panel(), function(region)
+        if region.GetText and region:GetText() == L.SLASH_HINT then slash = region end
+    end)
+    expect(slash).toBeVisible()
+    Fits("the list")
+end

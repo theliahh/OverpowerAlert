@@ -1,0 +1,142 @@
+-- "Where it shows": one choice per ability over the saved icon settings
+-- (showIcon, iconOnNameplate, nameplateBoth, nameplateFallback).
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+
+@afterEach
+local function reset()
+    ns.SetUnlocked(nil, nil, false)
+    for _, kind in ipairs({ "Icon", "Text" }) do
+        local f = _G["OverpowerAlertRevenge" .. kind .. "Frame"]
+        if f then f:Hide() end
+    end
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+end
+
+local function set(key, showIcon, onPlate, both, fallback)
+    local cfg = ns.Config(key)
+    cfg.showIcon, cfg.iconOnNameplate, cfg.nameplateBoth, cfg.nameplateFallback = showIcon, onPlate, both, fallback
+end
+
+@test("on the nameplate with the fallback, and not both, reads as nameplate-or-spot")
+local function updating()
+    set("revenge", true, true, false, true)
+    expect(ns.GetIconPlace("revenge")).toBe("fallback")
+end
+
+@test("every combination of the nameplate settings reads as where the icon goes")
+local function combinations()
+    for _, onPlate in ipairs({ false, true }) do
+        for _, both in ipairs({ false, true }) do
+            for _, fallback in ipairs({ false, true }) do
+                set("revenge", true, onPlate, both, fallback)
+                local want
+                if not onPlate then
+                    want = "spot" -- PlaceIcon ignores both and fallback off the nameplate
+                elseif both then
+                    want = "both"
+                elseif fallback then
+                    want = "fallback"
+                else
+                    want = "plate"
+                end
+                expect(ns.GetIconPlace("revenge")).toBe(want)
+            end
+        end
+    end
+end
+
+@test("the icon off reads as no icon, whatever the nameplate settings")
+local function off()
+    for _, onPlate in ipairs({ false, true }) do
+        for _, both in ipairs({ false, true }) do
+            set("revenge", false, onPlate, both, true)
+            expect(ns.GetIconPlace("revenge")).toBe("none")
+        end
+    end
+end
+
+@test("each choice reads back as written")
+local function roundTrip()
+    for _, key in ipairs({ "overpower", "revenge", "victoryrush", "execute" }) do
+        for _, place in ipairs(ns.ICON_PLACES) do
+            ns.SetIconPlace(key, place)
+            expect(ns.GetIconPlace(key)).toBe(place)
+        end
+    end
+end
+
+@test("the icon comes on for every choice but no icon")
+local function showIcon()
+    ns.SetIconPlace("revenge", "none")
+    expect(ns.Config("revenge").showIcon).toBe(false)
+    ns.SetIconPlace("revenge", "plate")
+    expect(ns.Config("revenge").showIcon).toBe(true)
+end
+
+@test("choices that don't use a setting leave it as it was")
+local function kept()
+    set("revenge", true, true, true, false)
+    ns.SetIconPlace("revenge", "none")
+    ns.SetIconPlace("revenge", "spot")
+    local cfg = ns.Config("revenge")
+    expect(cfg.iconOnNameplate).toBe(false)
+    expect(cfg.nameplateBoth).toBe(true)
+    expect(cfg.nameplateFallback).toBe(false)
+    -- Back on the nameplate, both comes back off and the fallback stays.
+    ns.SetIconPlace("revenge", "plate")
+    expect(cfg.nameplateBoth).toBe(false)
+    expect(cfg.nameplateFallback).toBe(false)
+end
+
+@test("an icon that's up on a nameplate moves to its spot as soon as Fixed Location is chosen")
+local function movesAtOnce()
+    local target = mock.unitOf("target")
+    target:showNameplate()
+    set("revenge", true, true, false, false)
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    local icon = _G["OverpowerAlertRevengeIconFrame"]
+    local plate = C_NamePlate.GetNamePlateForUnit("target")
+    expect(icon).toBeShown()
+    local _, anchor = icon:GetPoint(1)
+    expect(anchor == plate).toBe(true)
+    ns.SetIconPlace("revenge", "spot")
+    _, anchor = icon:GetPoint(1)
+    expect(anchor == UIParent).toBe(true)
+end
+
+@test("no icon hides an icon that's up")
+local function hidesAtOnce()
+    set("revenge", true, false, false, true)
+    ns.ShowIcon("revenge")
+    mock.waitFrames(2)
+    local icon = _G["OverpowerAlertRevengeIconFrame"]
+    expect(icon).toBeShown()
+    ns.SetIconPlace("revenge", "none")
+    expect(icon).never.toBeShown()
+end
+
+@test("an exported profile reads as the same choice once imported")
+local function imported()
+    set("overpower", true, true, false, true)
+    set("revenge", true, true, true, false)
+    set("victoryrush", false, true, false, true)
+    set("execute", true, false, true, true)
+    local text = ns.ExportProfile()
+    ns.ResetProfile()
+    ns.ImportProfile(text, "Shared")
+    expect(ns.ActiveProfileName()).toBe("Shared")
+    expect(ns.GetIconPlace("overpower")).toBe("fallback")
+    expect(ns.GetIconPlace("revenge")).toBe("both")
+    expect(ns.GetIconPlace("victoryrush")).toBe("none")
+    expect(ns.GetIconPlace("execute")).toBe("spot")
+end

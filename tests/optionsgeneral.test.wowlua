@@ -1,0 +1,210 @@
+-- The General tab (Alerts, Reminders and Font cards) and the Profiles tab.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@afterEach
+local function reset()
+    local dialog = _G["OverpowerAlertProfileDialog"]
+    if dialog then dialog:Hide() end
+    SettingsPanel:Hide()
+    if ns.PerSpec() then ns.SetPerSpec(false) end
+    ns.SetIconLayout("separate")
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do
+        if name ~= "Default" then ns.DeleteProfile(name) end
+    end
+    ns.ResetProfile()
+end
+
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+local function Page()
+    local found
+    Each(Panel(), function(region)
+        if not found and region.loaders and region:IsVisible() then found = region end
+    end)
+    return found
+end
+
+local function IsCard(region) return region.title ~= nil and region.summary ~= nil end
+
+local function TextOf(region)
+    if IsCard(region) then return nil end
+    local parent = region:GetParent()
+    if parent and IsCard(parent) then return nil end
+    if region.label and region.label.GetText then return region.label:GetText() end
+    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
+    if region.GetText then return region:GetText() end
+end
+
+local function Find(text)
+    local found
+    Each(Page(), function(region)
+        if not found and TextOf(region) == text then found = region end
+    end)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+-- The visible widget showing `text`.
+local function FindShown(text)
+    local found
+    Each(Page(), function(region)
+        if not found and TextOf(region) == text and region:IsVisible() then found = region end
+    end)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+local function Card(title)
+    local found
+    Each(Page(), function(region)
+        if not found and IsCard(region) and region.title:GetText() == title then found = region end
+    end)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+local function OpenTab(text)
+    ns.OpenOptions()
+    for _, child in ipairs({ Panel():GetChildren() }) do
+        if child.GetText and child:GetText() == text then mock.click(child) end
+    end
+end
+
+-- The controls on the row under `label`'s row.
+local function RowBelow(label)
+    local row = label:GetParent()
+    local controls = {}
+    for _, other in ipairs({ row:GetParent():GetChildren() }) do
+        if other:IsShown() and other:GetTop() and other:GetTop() < row:GetBottom()
+            and other:GetTop() > row:GetBottom() - 12 then
+            for _, child in ipairs({ other:GetChildren() }) do controls[#controls + 1] = child end
+        end
+    end
+    return controls
+end
+
+@test("the General tab has Alerts, Reminders and Font, with Alerts open")
+local function cards()
+    OpenTab(L.GENERAL)
+    expect(Card(L.CARD_ALERTS)).toBeVisible()
+    expect(Card(L.CARD_REMINDERS)).toBeVisible()
+    expect(Card(L.CARD_FONT)).toBeVisible()
+    expect(Find(L.COMBAT_ONLY)).toBeVisible()
+    expect(Find(L.HIDE_IN_RESTED)).never.toBeVisible()
+end
+
+@test("Only show alerts in combat calls SetCombatOnly and saves it")
+local function combatOnly()
+    local calls = {}
+    mock.stub(ns, "SetCombatOnly", function(value)
+        calls[#calls + 1] = value
+        ns.General().combatOnly = value
+    end)
+    OpenTab(L.GENERAL)
+    mock.click(Find(L.COMBAT_ONLY))
+    expect(#calls).toBe(1)
+    expect(calls[1]).toBe(true)
+    expect(ns.General().combatOnly).toBe(true)
+end
+
+@test("grouping the icons enables grow, spacing, Unlock Icons and Reset Position")
+local function grouping()
+    OpenTab(L.GENERAL)
+    local controls = RowBelow(Find(L.GROUP_GROW))
+    expect(#controls).toBe(2)
+    local unlock, reset = FindShown(L.UNLOCK_GROUP), FindShown(L.RESET_POSITION)
+    for _, c in ipairs(controls) do expect(c:IsEnabled()).toBe(false) end
+    expect(unlock:IsEnabled()).toBe(false)
+    expect(reset:IsEnabled()).toBe(false)
+    ns.SetIconLayout("group")
+    ns.RefreshOptions()
+    for _, c in ipairs(controls) do expect(c:IsEnabled()).toBe(true) end
+    expect(unlock:IsEnabled()).toBe(true)
+    expect(reset:IsEnabled()).toBe(true)
+    expect(Card(L.CARD_ALERTS).summary:GetText()).toBe(L.GROUPED)
+    mock.click(unlock)
+    expect(ns.IsUnlocked(nil, "icon")).toBe(true)
+    expect(unlock:GetText()).toBe(L.LOCK_GROUP)
+    ns.SetUnlocked(nil, "icon", false)
+end
+
+@test("the Reminders card's options save to the reminders' settings")
+local function reminders()
+    OpenTab(L.GENERAL)
+    mock.click(Card(L.CARD_REMINDERS))
+    mock.click(Find(L.HIDE_OUTSIDE_INSTANCES))
+    expect(ns.ExtrasConfig().hideOutsideInstances).toBe(true)
+    expect(FindShown(L.UNLOCK_GROUP)).toBeVisible()
+end
+
+@test("the Font card names the font and shows a sample")
+local function font()
+    OpenTab(L.GENERAL)
+    expect(Card(L.CARD_FONT).summary:GetText()).toBe(L.FONT_DEFAULT_SHORT)
+    mock.click(Card(L.CARD_FONT))
+    expect(Find(L.FONT_SAMPLE)).toBeVisible()
+    ns.General().font = "Morpheus"
+    ns.RefreshOptions()
+    expect(Card(L.CARD_FONT).summary:GetText()).toBe("Morpheus")
+end
+
+@test("each profile button opens its dialog; Rename and Delete stay off on Default")
+local function profileButtons()
+    OpenTab(L.PROFILES)
+    expect(Find(L.PROFILE_RENAME):IsEnabled()).toBe(false)
+    expect(Find(L.PROFILE_DELETE):IsEnabled()).toBe(false)
+    local dialog
+    local titles = {
+        [L.PROFILE_NEW] = L.PROFILE_NEW_TITLE,
+        [L.PROFILE_COPY] = L.PROFILE_COPY_TITLE:format("Default"),
+        [L.PROFILE_RESET] = L.PROFILE_RESET_TITLE,
+        [L.PROFILE_EXPORT] = L.PROFILE_EXPORT_TITLE:format("Default"),
+        [L.PROFILE_IMPORT] = L.PROFILE_IMPORT_TITLE,
+    }
+    for button, title in pairs(titles) do
+        mock.click(Find(button))
+        dialog = _G["OverpowerAlertProfileDialog"]
+        expect(dialog).toBeShown()
+        expect(dialog.title:GetText()).toBe(title)
+        dialog:Hide()
+    end
+    ns.NewProfile("Tank")
+    expect(Find(L.PROFILE_RENAME):IsEnabled()).toBe(true)
+    mock.click(Find(L.PROFILE_RENAME))
+    expect(dialog.title:GetText()).toBe(L.PROFILE_RENAME_TITLE:format("Tank"))
+    dialog:Hide()
+    mock.click(Find(L.PROFILE_DELETE))
+    expect(dialog.title:GetText()).toBe(L.PROFILE_DELETE_TITLE)
+end
+
+@test("turning talent sets on enables both set dropdowns; the experimental note shows")
+local function talentSets()
+    OpenTab(L.PROFILES)
+    expect(Find(L.PER_SPEC_HINT)).toBeVisible()
+    local sets = {}
+    Each(Page(), function(region)
+        if region.SetupMenu and region:IsVisible() and region:GetTop() < Find(L.PER_SPEC):GetBottom() then
+            sets[#sets + 1] = region
+        end
+    end)
+    expect(#sets).toBe(2)
+    for _, dd in ipairs(sets) do expect(dd:IsEnabled()).toBe(false) end
+    mock.click(Find(L.PER_SPEC))
+    expect(ns.PerSpec()).toBe(true)
+    for _, dd in ipairs(sets) do expect(dd:IsEnabled()).toBe(true) end
+end

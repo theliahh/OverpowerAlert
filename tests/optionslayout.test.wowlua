@@ -1,6 +1,6 @@
--- Each ability tab shows a feature's settings only while that feature is on:
--- the rest of the page closes up under its checkbox, and the page's scroll
--- length follows what's shown.
+-- An ability's page: its settings in cards, one open at a time, each card
+-- showing its value while closed. Inside a card, a feature's own settings
+-- show only while the feature is on.
 import test, afterEach, expect, config from "wowlua:test"
 import * as mock from "wowlua:mock"
 
@@ -9,8 +9,11 @@ config({ profile = "warrior" })
 local _, ns = ...
 local L = ns.L
 
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
 @afterEach
 local function reset()
+    SettingsPanel:Hide()
     ns.SetProfile("Default")
     for _, name in ipairs(ns.ProfileNames()) do
         if name ~= "Default" then ns.DeleteProfile(name) end
@@ -18,22 +21,6 @@ local function reset()
     ns.ResetProfile()
 end
 
--- An ability's name, as its tab shows it.
-local function AbilityName(abilityKey)
-    for _, ability in ipairs(ns.ABILITIES) do
-        if ability.key == abilityKey then return ability.name end
-    end
-end
-
--- The text a widget shows: a checkbox's label, a button's or a font string's
--- text.
-local function TextOf(region)
-    if region.label and region.label.GetText then return region.label:GetText() end
-    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
-    if region.GetText then return region:GetText() end
-end
-
--- Every frame and font string under `root`.
 local function Each(root, fn)
     for _, region in ipairs({ root:GetRegions() }) do fn(region) end
     for _, child in ipairs({ root:GetChildren() }) do
@@ -42,32 +29,72 @@ local function Each(root, fn)
     end
 end
 
--- The ability's page: the frame holding its "Show the ... icon" checkbox.
-local function Page(abilityKey)
-    local name = AbilityName(abilityKey)
-    local text = L.SHOW_ICON:format(name, name)
-    local f = EnumerateFrames()
-    while f do
-        if f.label and f.label.GetText and f.label:GetText() == text then return f:GetParent() end
-        f = EnumerateFrames(f)
-    end
+-- The text a widget shows: a checkbox's label, a button's or a font
+-- string's text. Cards are found with Card.
+local function TextOf(region)
+    if region.title and region.summary then return nil end
+    local parent = region:GetParent()
+    if parent and parent.title and parent.summary then return nil end -- a card's own text
+    if region.label and region.label.GetText then return region.label:GetText() end
+    if region.GetObjectType and region:GetObjectType() == "EditBox" then return nil end
+    if region.GetText then return region:GetText() end
 end
 
--- The widget on the ability's page showing exactly `text`.
-local function Find(abilityKey, text)
-    expect(type(text)).toBe("string")
+-- The view on screen.
+local function Page()
     local found
-    Each(Page(abilityKey), function(region)
+    Each(Panel(), function(region)
+        if not found and region.loaders and region:IsVisible() then found = region end
+    end)
+    return found
+end
+
+local function FindOrNil(text)
+    local found
+    Each(Page(), function(region)
         if not found and TextOf(region) == text then found = region end
+    end)
+    return found
+end
+
+local function Find(text)
+    expect(type(text)).toBe("string")
+    local found = FindOrNil(text)
+    expect(found ~= nil).toBe(true)
+    return found
+end
+
+-- The card titled `title` on the page.
+local function Card(title)
+    local found
+    Each(Page(), function(region)
+        if not found and region.title and region.summary and region.title:GetText() == title then found = region end
     end)
     expect(found ~= nil).toBe(true)
     return found
 end
 
--- The visible edit box on the page holding `text`.
-local function FindBox(abilityKey, text)
+local function CardOrNil(title)
     local found
-    Each(Page(abilityKey), function(region)
+    Each(Page(), function(region)
+        if not found and region.title and region.summary and region.title:GetText() == title then found = region end
+    end)
+    return found
+end
+
+-- The visible widget showing `text`.
+local function FindShown(text)
+    local found
+    Each(Page(), function(region)
+        if not found and TextOf(region) == text and region:IsVisible() then found = region end
+    end)
+    return found
+end
+
+-- The visible edit box on the page holding `text`.
+local function FindBox(text)
+    local found
+    Each(Page(), function(region)
         if not found and region.GetObjectType and region:GetObjectType() == "EditBox"
             and region:IsVisible() and region:GetText() == text then
             found = region
@@ -76,26 +103,44 @@ local function FindBox(abilityKey, text)
     return found
 end
 
-local function ShowIconBox(abilityKey)
-    local name = AbilityName(abilityKey)
-    return Find(abilityKey, L.SHOW_ICON:format(name, name))
-end
-
-local function ShowTextBox(abilityKey)
-    return Find(abilityKey, L.SHOW_TEXT:format(ns.AlertText(abilityKey)))
-end
-
--- Opens the options on the ability's tab and reloads it from the settings,
--- as a profile switch does.
-local function Open(abilityKey)
-    ns.OpenOptions()
-    local panel = Page(abilityKey):GetParent():GetParent() -- page > scroll frame > panel
-    for _, child in ipairs({ panel:GetChildren() }) do
-        if child.GetText and child:GetText() == AbilityName(abilityKey) and child:IsEnabled() then
-            mock.click(child) -- the selected tab is disabled: it's already showing
-        end
+local function IsUnder(frame, root)
+    while frame do
+        if frame == root then return true end
+        frame = frame:GetParent()
     end
-    ns.RefreshOptions()
+end
+
+-- Opens the dropdown and clicks its entry `label`.
+local function Choose(dd, label)
+    dd:OpenMenu()
+    local f = EnumerateFrames()
+    while f do
+        if f:IsVisible() and f:HasScript("OnClick") and f:GetScript("OnClick") and not IsUnder(f, Panel()) then
+            for _, region in ipairs({ f:GetRegions() }) do
+                if region.GetText and region:GetText() == label then
+                    mock.click(f)
+                    return
+                end
+            end
+        end
+        f = EnumerateFrames(f)
+    end
+    error("no menu entry " .. label)
+end
+
+-- The open card's "Where it shows" dropdown.
+local function PlaceDropdown()
+    local found
+    Each(Page(), function(region)
+        if not found and region.OverrideText and region:IsVisible() then found = region end
+    end)
+    return found
+end
+
+-- Opens the ability's page, on its card titled `card`.
+local function Open(abilityKey, card)
+    ns.OpenOptions(abilityKey)
+    if card then mock.click(Card(card)) end
 end
 
 local function Set(abilityKey, values)
@@ -103,302 +148,307 @@ local function Set(abilityKey, values)
     for k, v in pairs(values) do cfg[k] = v end
 end
 
+local function Summary(card) return Card(card).summary:GetText() end
+
+-- Built on first use: L is filled in when the addon loads.
+local function Cards() return { L.CARD_WHEN, L.CARD_ICON, L.CARD_WHERE, L.CARD_TEXT, L.CARD_BARS, L.CARD_COUNTDOWN, L.CARD_SOUND } end
+
+-- A setting shown on each card, to tell which card is open.
+local function Marks() return {
+    [L.CARD_WHEN] = L.ALERT_IN, [L.CARD_SOUND] = L.ALERT_SOUND, [L.CARD_ICON] = L.ICON_SIZE,
+    [L.CARD_WHERE] = L.WHERE_IT_SHOWS, [L.CARD_TEXT] = L.SHOW_TEXT:format(L.OVERPOWER_ALERT_TEXT),
+    [L.CARD_BARS] = L.BAR_GLOW:format(L.OVERPOWER), [L.CARD_COUNTDOWN] = L.SHOW_COUNTDOWN,
+} end
+
 --------------------------------------------------------------------------------
--- On-screen text and spell icon
+-- Cards
+--------------------------------------------------------------------------------
+
+@test("Settings on Overpower's row opens its page on When; All alerts goes back")
+local function settingsButton()
+    ns.OpenOptions()
+    mock.click(Find(L.SETTINGS)) -- the first row: Overpower
+    expect(Find(L.ALL_ALERTS)).toBeVisible()
+    for _, card in ipairs(Cards()) do
+        if card == L.CARD_WHEN then
+            expect(Find(Marks()[card])).toBeVisible()
+        else
+            expect(Find(Marks()[card])).never.toBeVisible()
+        end
+    end
+    mock.click(Find(L.ALL_ALERTS))
+    expect(Find(L.REMINDERS)).toBeVisible()
+end
+
+@test("the cards run left to right in order, Sound last")
+local function cardOrder()
+    Open("overpower")
+    local right = 0
+    for _, card in ipairs(Cards()) do
+        expect(Card(card):GetLeft() >= right).toBe(true)
+        right = Card(card):GetRight()
+    end
+end
+
+@test("clicking each card in turn shows only that card's settings")
+local function eachCard()
+    Open("overpower")
+    for _, card in ipairs(Cards()) do
+        mock.click(Card(card))
+        for _, other in ipairs(Cards()) do
+            if other == card then
+                expect(Find(Marks()[other])).toBeVisible()
+            else
+                expect(Find(Marks()[other])).never.toBeVisible()
+            end
+        end
+    end
+end
+
+@test("each card shows its value while closed")
+local function summaries()
+    Set("overpower", { sound = "NONE", iconSize = 80, showText = true, barGlow = false, showCountdown = true })
+    Open("overpower")
+    expect(Summary(L.CARD_SOUND)).toBe(L.SOUND_NONE)
+    expect(Summary(L.CARD_ICON)).toBe(L.PX:format(80))
+    expect(Summary(L.CARD_WHERE)).toBe(L.PLACE_FALLBACK_CARD)
+    expect(Summary(L.CARD_TEXT)).toBe(L.ON)
+    expect(Summary(L.CARD_BARS)).toBe(L.OFF)
+    expect(Summary(L.CARD_COUNTDOWN)).toBe(L.ON)
+end
+
+@test("changing the icon size updates the Icon card's value at once")
+local function sizeSummary()
+    Open("overpower", L.CARD_ICON)
+    local box = FindBox("64")
+    box:GetParent().Slider:SetValue(90)
+    expect(ns.Config("overpower").iconSize).toBe(90)
+    expect(Summary(L.CARD_ICON)).toBe(L.PX:format(90))
+end
+
+@test("Execute has six cards, no Countdown and no on-cooldown option; Revenge has no only-my-target")
+local function perAbility()
+    Open("execute")
+    expect(CardOrNil(L.CARD_COUNTDOWN) == nil).toBe(true)
+    for _, card in ipairs(Cards()) do
+        if card ~= L.CARD_COUNTDOWN then expect(Card(card)).toBeVisible() end
+    end
+    expect(FindOrNil(L.SHOW_ON_COOLDOWN:format(L.EXECUTE)) == nil).toBe(true)
+    expect(Find(L.EXECUTE_STANCE_NOTE)).toBeVisible()
+    Open("revenge")
+    expect(Find(L.SHOW_ON_COOLDOWN:format(L.REVENGE))).toBeVisible()
+    expect(FindOrNil(L.TARGET_ONLY) == nil).toBe(true)
+    Open("overpower")
+    expect(Find(L.TARGET_ONLY)).toBeVisible()
+end
+
+@test("Execute, which has no countdown, has none of its settings")
+local function executeNoCountdown()
+    Open("execute")
+    expect(FindOrNil(L.COUNTDOWN_POSITION) == nil).toBe(true)
+    expect(FindOrNil(L.COUNTDOWN_AUTO_SIZE) == nil).toBe(true)
+end
+
+--------------------------------------------------------------------------------
+-- Icon and Where
+--------------------------------------------------------------------------------
+
+@test("No icon: the Icon card says the icon is off and shows none of its settings; a place brings them back")
+local function noIcon()
+    Set("revenge", { iconOnNameplate = true, nameplateBoth = true })
+    Open("revenge", L.CARD_WHERE)
+    Choose(PlaceDropdown(), L.PLACE_NONE)
+    expect(ns.Config("revenge").showIcon).toBe(false)
+    expect(Summary(L.CARD_ICON)).toBe(L.OFF)
+    mock.click(Card(L.CARD_ICON))
+    expect(Find(L.ICON_OFF_NOTE)).toBeVisible()
+    for _, text in ipairs({ L.ICON_SIZE, L.ICON_GLOW, L.TINT_NO_RAGE:format(L.REVENGE), L.RAGE_ENABLE, L.PREVIEW }) do
+        expect(Find(text)).never.toBeVisible()
+    end
+    mock.click(Card(L.CARD_WHERE))
+    Choose(PlaceDropdown(), L.PLACE_PLATE)
+    expect(ns.GetIconPlace("revenge")).toBe("plate")
+    expect(Summary(L.CARD_ICON)).toBe(L.PX:format(64))
+    mock.click(Card(L.CARD_ICON))
+    expect(Find(L.ICON_OFF_NOTE)).never.toBeVisible()
+    expect(Find(L.ICON_SIZE)).toBeVisible()
+end
+
+@test("the nameplate's side and offsets show only for nameplate choices; Unlock only where the spot is used")
+local function whereRows()
+    Set("overpower", { iconOnNameplate = true, nameplateFallback = false, nameplateBoth = false })
+    Open("overpower", L.CARD_WHERE)
+    expect(Find(L.SIDE)).toBeVisible()
+    expect(Find(L.X_OFFSET)).toBeVisible()
+    expect(Find(L.OVERPOWER_NAMEPLATE_NOTE)).toBeVisible()
+    expect(Find(L.UNLOCK_ICON)).never.toBeVisible()
+    expect(FindShown(L.PREVIEW) ~= nil).toBe(true)
+    Choose(PlaceDropdown(), L.PLACE_SPOT)
+    expect(Find(L.SIDE)).never.toBeVisible()
+    expect(Find(L.OVERPOWER_NAMEPLATE_NOTE)).never.toBeVisible()
+    expect(Find(L.UNLOCK_ICON)).toBeVisible()
+    expect(Find(L.RESET_POSITION)).toBeVisible()
+    Choose(PlaceDropdown(), L.PLACE_BOTH)
+    expect(Find(L.SIDE)).toBeVisible()
+    expect(Find(L.UNLOCK_ICON)).toBeVisible()
+end
+
+@test("on the Where card, the target-only line shows under the dropdown")
+local function whereLine()
+    Set("overpower", { iconOnNameplate = true, targetOnly = false, anyMob = false })
+    Open("overpower", L.CARD_WHERE)
+    local dd = PlaceDropdown()
+    Choose(dd, L.PLACE_SPOT)
+    expect(ns.TargetOnly()).toBe(true)
+    local line = Find(L.TARGET_ONLY_NOW_ON)
+    expect(line).toBeVisible()
+    expect(line:GetTop() <= dd:GetBottom()).toBe(true)
+    -- It goes with the view.
+    mock.click(Find(L.ALL_ALERTS))
+    Open("overpower", L.CARD_WHERE)
+    expect(Find(L.TARGET_ONLY_NOW_ON)).never.toBeVisible()
+end
+
+@test("the Unlock Icon button unlocks the icon and switches to Lock")
+local function unlockIcon()
+    Set("revenge", { iconOnNameplate = false })
+    Open("revenge", L.CARD_WHERE)
+    local unlock = Find(L.UNLOCK_ICON)
+    mock.click(unlock)
+    expect(ns.IsUnlocked("revenge", "icon")).toBe(true)
+    expect(unlock:GetText()).toBe(L.LOCK_ICON)
+    mock.click(unlock)
+    expect(ns.IsUnlocked("revenge", "icon")).toBe(false)
+    expect(unlock:GetText()).toBe(L.UNLOCK_ICON)
+end
+
+--------------------------------------------------------------------------------
+-- Inside a card
 --------------------------------------------------------------------------------
 
 @test("unticking Show text hides the text's settings and its buttons")
 local function textCollapses()
     Set("overpower", { showText = true })
-    Open("overpower")
-    expect(Find("overpower", L.CUSTOM_TEXT)).toBeVisible()
-    expect(Find("overpower", L.TEXT_SIZE)).toBeVisible()
-    expect(Find("overpower", L.UNLOCK_TEXT)).toBeVisible()
-    mock.click(ShowTextBox("overpower"))
+    Open("overpower", L.CARD_TEXT)
+    expect(Find(L.CUSTOM_TEXT)).toBeVisible()
+    expect(Find(L.TEXT_SIZE)).toBeVisible()
+    expect(Find(L.UNLOCK_TEXT)).toBeVisible()
+    mock.click(Find(Marks()[L.CARD_TEXT]))
     expect(ns.Config("overpower").showText).toBe(false)
-    expect(Find("overpower", L.CUSTOM_TEXT)).never.toBeVisible()
-    expect(Find("overpower", L.TEXT_SIZE)).never.toBeVisible()
-    expect(Find("overpower", L.UNLOCK_TEXT)).never.toBeVisible()
+    expect(Summary(L.CARD_TEXT)).toBe(L.OFF)
+    expect(Find(L.CUSTOM_TEXT)).never.toBeVisible()
+    expect(Find(L.TEXT_SIZE)).never.toBeVisible()
+    expect(Find(L.UNLOCK_TEXT)).never.toBeVisible()
 end
 
-@test("with the text off, the Spell icon heading moves up under its checkbox")
-local function iconHeadingMoves()
-    Set("overpower", { showText = true })
-    Open("overpower")
-    local heading = Find("overpower", L.SPELL_ICON)
-    local before = heading:GetTop()
-    mock.click(ShowTextBox("overpower"))
-    expect(heading:GetTop() > before).toBe(true)
-    expect(heading:GetTop() < ShowTextBox("overpower"):GetBottom()).toBe(true)
-end
-
-@test("unticking the icon hides its settings, and the Nameplate heading moves up")
-local function iconCollapses()
-    Set("overpower", { showText = true, showIcon = true, rageEnabled = true })
-    Open("overpower")
-    local plate = Find("overpower", L.NAMEPLATE)
-    local before = plate:GetTop()
-    expect(Find("overpower", L.ICON_SIZE)).toBeVisible()
-    expect(Find("overpower", L.ICON_GLOW)).toBeVisible()
-    expect(Find("overpower", L.TINT_NO_RAGE:format(L.OVERPOWER))).toBeVisible()
-    expect(Find("overpower", L.RAGE_THRESHOLD)).toBeVisible()
-    mock.click(ShowIconBox("overpower"))
-    expect(Find("overpower", L.ICON_SIZE)).never.toBeVisible()
-    expect(Find("overpower", L.ICON_GLOW)).never.toBeVisible()
-    expect(Find("overpower", L.TINT_NO_RAGE:format(L.OVERPOWER))).never.toBeVisible()
-    expect(Find("overpower", L.RAGE_THRESHOLD)).never.toBeVisible()
-    expect(plate:GetTop() > before).toBe(true)
-end
-
-@test("turning a feature back on shows its settings as they were")
+@test("turning the text back on shows its settings as they were")
 local function settingsKept()
-    Set("overpower", { showText = true, showIcon = true, iconSize = 100, customText = "GO" })
-    Open("overpower")
-    mock.click(ShowTextBox("overpower"))
-    mock.click(ShowIconBox("overpower"))
-    mock.click(ShowTextBox("overpower"))
-    mock.click(ShowIconBox("overpower"))
-    expect(ns.Config("overpower").iconSize).toBe(100)
+    Set("overpower", { showText = true, customText = "GO" })
+    Open("overpower", L.CARD_TEXT)
+    local show = Find(L.SHOW_TEXT:format("GO"))
+    mock.click(show)
+    mock.click(show)
     expect(ns.Config("overpower").customText).toBe("GO")
-    expect(FindBox("overpower", "GO") ~= nil).toBe(true)
-    expect(FindBox("overpower", "100") ~= nil).toBe(true)
+    expect(FindBox("GO") ~= nil).toBe(true)
 end
 
-@test("the page gets shorter as sections close, and longer as they open")
-local function pageHeight()
-    Set("overpower", { showText = true, showIcon = true, iconOnNameplate = true, barGlow = true })
-    Open("overpower")
-    local page = Page("overpower")
-    local full = page:GetHeight()
-    mock.click(ShowTextBox("overpower"))
-    mock.click(ShowIconBox("overpower"))
-    local short = page:GetHeight()
-    expect(short < full).toBe(true)
-    local slash = Find("overpower", L.SLASH_HINT)
-    expect(slash:GetBottom() >= page:GetBottom()).toBe(true)
-    mock.click(ShowIconBox("overpower"))
-    expect(page:GetHeight() > short).toBe(true)
-    expect(slash:GetBottom() >= page:GetBottom()).toBe(true)
-end
-
-@test("switching to a profile with the text off shows the text section closed")
+@test("switching to a profile with the text off shows the text's settings closed")
 local function profileSwitch()
     Set("overpower", { showText = true })
     ns.NewProfile("Quiet")
     ns.Config("overpower").showText = false
     ns.SetProfile("Default")
-    Open("overpower")
-    expect(Find("overpower", L.TEXT_SIZE)).toBeVisible()
+    Open("overpower", L.CARD_TEXT)
+    expect(Find(L.TEXT_SIZE)).toBeVisible()
     ns.SetProfile("Quiet")
-    expect(Find("overpower", L.TEXT_SIZE)).never.toBeVisible()
+    expect(Find(L.TEXT_SIZE)).never.toBeVisible()
 end
 
-@test("with the text section closed, its checkbox still names the profile's text")
+@test("the Show text checkbox names the profile's text")
 local function showTextLabel()
     Set("overpower", { showText = true, customText = "GO" })
     ns.NewProfile("Plain")
-    ns.Config("overpower").showText = false
     ns.SetProfile("Default")
-    Open("overpower")
-    local check = ShowTextBox("overpower")
-    expect(check.label:GetText()).toBe(L.SHOW_TEXT:format("GO"))
-    mock.click(check) -- closed here, and still closed in the other profile
+    Open("overpower", L.CARD_TEXT)
+    local check = Find(L.SHOW_TEXT:format("GO"))
     ns.SetProfile("Plain")
     expect(check.label:GetText()).toBe(L.SHOW_TEXT:format(ns.AlertText("overpower")))
 end
 
-@test("the move hint shows while the text or the icon is on")
-local function moveHint()
-    Set("overpower", { showText = false, showIcon = true })
-    Open("overpower")
-    expect(Find("overpower", L.MOVE_HINT)).toBeVisible()
-    mock.click(ShowIconBox("overpower"))
-    expect(Find("overpower", L.MOVE_HINT)).never.toBeVisible()
-    mock.click(ShowTextBox("overpower"))
-    expect(Find("overpower", L.MOVE_HINT)).toBeVisible()
-end
-
-@test("the move hint and the Nameplate heading never overlap")
-local function hintThenNameplate()
-    Set("overpower", { showText = true, showIcon = false })
-    Open("overpower")
-    local hint, plate, show = Find("overpower", L.MOVE_HINT), Find("overpower", L.NAMEPLATE), ShowIconBox("overpower")
-    expect(hint:GetTop() <= show:GetBottom()).toBe(true)
-    expect(plate:GetTop() < hint:GetBottom()).toBe(true)
-    local withHint = plate:GetTop()
-    mock.click(ShowTextBox("overpower"))
-    expect(plate:GetTop() > withHint).toBe(true)
-    expect(plate:GetTop() < show:GetBottom()).toBe(true)
-end
-
---------------------------------------------------------------------------------
--- Rage threshold
---------------------------------------------------------------------------------
-
 @test("the rage threshold starts unticked, with its settings hidden")
 local function rageClosed()
-    Open("overpower")
-    expect(Find("overpower", L.RAGE_ENABLE)).toBeVisible()
-    expect(Find("overpower", L.RAGE_THRESHOLD)).never.toBeVisible()
-    expect(Find("overpower", L.RAGE_LOOK)).never.toBeVisible()
-    expect(Find("overpower", L.RAGE_COLOR)).never.toBeVisible()
-    expect(Find("overpower", L.RAGE_THRESHOLD_HINT)).never.toBeVisible()
+    Open("overpower", L.CARD_ICON)
+    expect(Find(L.RAGE_ENABLE)).toBeVisible()
+    expect(Find(L.RAGE_THRESHOLD)).never.toBeVisible()
+    expect(Find(L.RAGE_LOOK)).never.toBeVisible()
+    expect(Find(L.RAGE_COLOR)).never.toBeVisible()
 end
 
 @test("ticking it turns the threshold on and shows its settings, starting at 30")
 local function rageOpens()
-    Open("overpower")
-    mock.click(Find("overpower", L.RAGE_ENABLE))
+    Open("overpower", L.CARD_ICON)
+    mock.click(Find(L.RAGE_ENABLE))
     expect(ns.Config("overpower").rageEnabled).toBe(true)
-    expect(Find("overpower", L.RAGE_THRESHOLD)).toBeVisible()
-    expect(Find("overpower", L.RAGE_LOOK)).toBeVisible()
-    expect(Find("overpower", L.RAGE_COLOR)).toBeVisible()
-    expect(Find("overpower", L.RAGE_THRESHOLD_HINT)).toBeVisible()
-    local box = FindBox("overpower", "30")
+    expect(Find(L.RAGE_THRESHOLD)).toBeVisible()
+    expect(Find(L.RAGE_LOOK)).toBeVisible()
+    expect(Find(L.RAGE_COLOR)).toBeVisible()
+    local box = FindBox("30")
     expect(box ~= nil).toBe(true)
     expect((box:GetParent().Slider:GetMinMaxValues())).toBe(1)
-end
-
-@test("closing the icon section hides the rage threshold too, and it comes back ticked")
-local function rageFollowsIcon()
-    Set("overpower", { showIcon = true, rageEnabled = true })
-    Open("overpower")
-    local check = Find("overpower", L.RAGE_ENABLE)
-    mock.click(ShowIconBox("overpower"))
-    expect(check).never.toBeVisible()
-    expect(Find("overpower", L.RAGE_THRESHOLD)).never.toBeVisible()
-    mock.click(ShowIconBox("overpower"))
-    expect(check).toBeVisible()
-    expect(check:GetChecked()).toBe(true)
-    expect(Find("overpower", L.RAGE_THRESHOLD)).toBeVisible()
 end
 
 @test("the colour swatch shows only while the look is Tint")
 local function swatchTintOnly()
     Set("overpower", { rageEnabled = true, rageLook = "fade" })
-    Open("overpower")
-    expect(Find("overpower", L.RAGE_COLOR)).never.toBeVisible()
+    Open("overpower", L.CARD_ICON)
+    expect(Find(L.RAGE_COLOR)).never.toBeVisible()
     Set("overpower", { rageLook = "tint" })
     ns.RefreshOptions()
-    expect(Find("overpower", L.RAGE_COLOR)).toBeVisible()
+    expect(Find(L.RAGE_COLOR)).toBeVisible()
 end
 
---------------------------------------------------------------------------------
--- Nameplate and action bar glow
---------------------------------------------------------------------------------
-
-@test("unticking the nameplate anchor hides its settings, and the Action bars heading moves up")
-local function plateCollapses()
-    Set("overpower", { showIcon = true, iconOnNameplate = true })
-    Open("overpower")
-    local bars = Find("overpower", L.ACTION_BARS)
-    local before = bars:GetTop()
-    expect(Find("overpower", L.SIDE)).toBeVisible()
-    expect(Find("overpower", L.X_OFFSET)).toBeVisible()
-    expect(Find("overpower", L.NAMEPLATE_FALLBACK)).toBeVisible()
-    mock.click(Find("overpower", L.ICON_ON_NAMEPLATE))
-    expect(ns.Config("overpower").iconOnNameplate).toBe(false)
-    expect(Find("overpower", L.SIDE)).never.toBeVisible()
-    expect(Find("overpower", L.X_OFFSET)).never.toBeVisible()
-    expect(Find("overpower", L.NAMEPLATE_FALLBACK)).never.toBeVisible()
-    expect(bars:GetTop() > before).toBe(true)
-end
-
-@test("with the icon off, the nameplate settings hide and the anchor greys out")
-local function plateNeedsIcon()
-    Set("overpower", { showIcon = true, iconOnNameplate = true })
-    Open("overpower")
-    local anchor = Find("overpower", L.ICON_ON_NAMEPLATE)
-    mock.click(ShowIconBox("overpower"))
-    expect(Find("overpower", L.SIDE)).never.toBeVisible()
-    expect(anchor).toBeVisible()
-    expect(anchor:IsEnabled()).toBe(false)
-    mock.click(ShowIconBox("overpower"))
-    expect(Find("overpower", L.SIDE)).toBeVisible()
-    expect(anchor:IsEnabled()).toBe(true)
-end
-
-@test("Overpower's nameplate note shows only while its nameplate settings are open")
-local function overpowerNote()
-    Set("overpower", { showIcon = true, iconOnNameplate = true })
-    Open("overpower")
-    local note = Find("overpower", L.OVERPOWER_NAMEPLATE_NOTE)
-    expect(note).toBeVisible()
-    mock.click(Find("overpower", L.ICON_ON_NAMEPLATE))
-    expect(note).never.toBeVisible()
-end
-
-@test("unticking the bar glow hides its settings, and the Countdown heading moves up")
+@test("unticking the bar glow hides its settings")
 local function barCollapses()
     Set("overpower", { barGlow = true })
-    Open("overpower")
-    local countdown = Find("overpower", L.COUNTDOWN)
-    local before = countdown:GetTop()
-    expect(Find("overpower", L.BUTTON_GLOW)).toBeVisible()
-    expect(Find("overpower", L.BAR_HINT)).toBeVisible()
-    mock.click(Find("overpower", L.BAR_GLOW:format(L.OVERPOWER)))
+    Open("overpower", L.CARD_BARS)
+    expect(Find(L.BUTTON_GLOW)).toBeVisible()
+    mock.click(Find(L.BAR_GLOW:format(L.OVERPOWER)))
     expect(ns.Config("overpower").barGlow).toBe(false)
-    expect(Find("overpower", L.BUTTON_GLOW)).never.toBeVisible()
-    expect(Find("overpower", L.BAR_HINT)).never.toBeVisible()
-    expect(countdown:GetTop() > before).toBe(true)
+    expect(Find(L.BUTTON_GLOW)).never.toBeVisible()
 end
 
-@test("on Execute, which has no countdown, unticking the bar glow moves the slash hint up")
-local function executeSlashHint()
-    Set("execute", { barGlow = true })
-    Open("execute")
-    local slash = Find("execute", L.SLASH_HINT)
-    local before = slash:GetTop()
-    mock.click(Find("execute", L.BAR_GLOW:format(L.EXECUTE)))
-    expect(slash:GetTop() > before).toBe(true)
-end
-
---------------------------------------------------------------------------------
--- Countdown
---------------------------------------------------------------------------------
-
-local function Sliders(box)
-    local sliders = {}
-    for _, child in ipairs({ box:GetParent():GetChildren() }) do
-        if child.input then sliders[#sliders + 1] = child end
+local function SliderBeside(check)
+    for _, child in ipairs({ check:GetParent():GetChildren() }) do
+        if child.input then return child end
     end
-    return sliders
 end
 
 @test("the countdown's position and size show only with the countdown and the icon on")
 local function countdownCollapses()
     Set("overpower", { showCountdown = false, showIcon = true })
-    Open("overpower")
-    local slash, label = Find("overpower", L.SLASH_HINT), Find("overpower", L.COUNTDOWN_POSITION)
-    local closed = slash:GetTop()
+    Open("overpower", L.CARD_COUNTDOWN)
+    local label = Find(L.COUNTDOWN_POSITION)
     expect(label).never.toBeVisible()
-    mock.click(Find("overpower", L.SHOW_COUNTDOWN))
+    mock.click(Find(L.SHOW_COUNTDOWN))
     expect(ns.Config("overpower").showCountdown).toBe(true)
     expect(label).toBeVisible()
-    expect(Find("overpower", L.COUNTDOWN_AUTO_SIZE)).toBeVisible()
-    expect(slash:GetTop() < Find("overpower", L.COUNTDOWN_AUTO_SIZE):GetBottom()).toBe(true)
-    expect(slash:GetTop() < closed).toBe(true)
-    mock.click(ShowIconBox("overpower"))
+    expect(Find(L.COUNTDOWN_AUTO_SIZE)).toBeVisible()
+    Set("overpower", { showIcon = false })
+    ns.RefreshOptions()
     expect(label).never.toBeVisible()
-    mock.click(ShowIconBox("overpower"))
-    mock.click(Find("overpower", L.SHOW_COUNTDOWN))
-    expect(label).never.toBeVisible()
-    expect(slash:GetTop()).toBe(closed)
 end
 
 @test("unticking Automatic size shows the size slider beside it, and the size it sets is saved")
 local function countdownSize()
     Set("overpower", { showCountdown = true, showIcon = true })
-    Open("overpower")
-    local auto = Find("overpower", L.COUNTDOWN_AUTO_SIZE)
-    local slider = Sliders(auto)[1]
+    Open("overpower", L.CARD_COUNTDOWN)
+    local auto = Find(L.COUNTDOWN_AUTO_SIZE)
+    local slider = SliderBeside(auto)
     expect(auto:GetChecked()).toBe(true)
     expect(slider).never.toBeVisible()
-    local top = Find("overpower", L.SLASH_HINT):GetTop()
     mock.click(auto)
     expect(ns.Config("overpower").countdownAutoSize).toBe(false)
     expect(slider).toBeVisible()
-    expect(Find("overpower", L.SLASH_HINT):GetTop()).toBe(top)
     slider.Slider:SetValue(44)
     expect(ns.Config("overpower").countdownSize).toBe(44)
     mock.click(auto)
@@ -407,30 +457,70 @@ local function countdownSize()
     expect(slider).never.toBeVisible()
 end
 
-@test("switching profile reloads the countdown's size settings")
-local function countdownProfile()
-    Set("overpower", { showCountdown = true, countdownAutoSize = false, countdownSize = 44 })
-    Open("overpower")
+@test("switching profile reloads every card's values and summaries")
+local function profileReload()
+    Set("revenge", { showCountdown = true, countdownAutoSize = false, countdownSize = 44, iconSize = 100, sound = "NONE" })
     ns.NewProfile("Other")
-    Set("overpower", { showCountdown = true })
-    Open("overpower")
-    local auto = Find("overpower", L.COUNTDOWN_AUTO_SIZE)
-    local slider = Sliders(auto)[1]
+    Set("revenge", { showCountdown = true })
+    Open("revenge", L.CARD_COUNTDOWN)
+    local auto = Find(L.COUNTDOWN_AUTO_SIZE)
+    local slider = SliderBeside(auto)
     expect(auto:GetChecked()).toBe(true)
     expect(slider).never.toBeVisible()
     ns.SetProfile("Default")
     expect(auto:GetChecked()).toBe(false)
     expect(slider).toBeVisible()
     expect(slider.input:GetText()).toBe("44")
-    expect(ns.Config("overpower").countdownSize).toBe(44)
+    expect(Summary(L.CARD_ICON)).toBe(L.PX:format(100))
+    expect(Summary(L.CARD_SOUND)).toBe(L.SOUND_NONE)
 end
 
-@test("Execute, which has no countdown, has none of its settings")
-local function executeNoCountdown()
-    local found = false
-    Open("execute")
-    Each(Page("execute"), function(region)
-        if TextOf(region) == L.COUNTDOWN_POSITION or TextOf(region) == L.COUNTDOWN_AUTO_SIZE then found = true end
-    end)
-    expect(found).toBe(false)
+--------------------------------------------------------------------------------
+-- Every setting has a home
+--------------------------------------------------------------------------------
+
+-- Each ability setting and a control on its page that edits it, by text.
+-- nil: set some other way (a choice of "Where it shows", or dragging).
+local function Homes() return {
+    enabled = L.ENABLED, sound = L.ALERT_SOUND, customSound = L.CUSTOM_SOUND_LABEL, channel = L.SOUND_CHANNEL,
+    stances = L.ALERT_IN, showText = L.SHOW_TEXT:format(L.OVERPOWER_ALERT_TEXT), customText = L.CUSTOM_TEXT,
+    textSize = L.TEXT_SIZE, textPos = L.UNLOCK_TEXT, showIcon = L.WHERE_IT_SHOWS, iconSize = L.ICON_SIZE,
+    iconGlow = L.ICON_GLOW, iconPos = L.UNLOCK_ICON, iconOnNameplate = L.WHERE_IT_SHOWS,
+    nameplateSide = L.SIDE, nameplateX = L.X_OFFSET, nameplateY = L.Y_OFFSET,
+    nameplateFallback = L.WHERE_IT_SHOWS, nameplateBoth = L.WHERE_IT_SHOWS,
+    showCountdown = L.SHOW_COUNTDOWN, countdownSpot = L.COUNTDOWN_POSITION,
+    countdownAutoSize = L.COUNTDOWN_AUTO_SIZE, countdownSize = L.COUNTDOWN_AUTO_SIZE, -- the slider beside it
+    barGlow = L.BAR_GLOW:format(L.OVERPOWER), barGlowStyle = L.BUTTON_GLOW,
+    showOnCooldown = L.SHOW_ON_COOLDOWN:format(L.OVERPOWER), targetOnly = L.TARGET_ONLY, anyMob = L.TARGET_ONLY,
+    tintNoRage = L.TINT_NO_RAGE:format(L.OVERPOWER), rageEnabled = L.RAGE_ENABLE, rageThreshold = L.RAGE_THRESHOLD,
+    rageLook = L.RAGE_LOOK, rageColor = L.RAGE_COLOR,
+} end
+
+@test("every setting of Overpower's has a control on one of its cards")
+local function everyHome()
+    Open("overpower")
+    local cfg = ns.Config("overpower")
+    for key in pairs(cfg) do
+        local text = Homes()[key]
+        if not text then error("no control listed for the setting " .. key) end
+        expect(FindOrNil(text) ~= nil).toBe(true)
+    end
+    expect(FindOrNil(L.UNLOCK_TEXT) ~= nil).toBe(true)
+    expect(FindOrNil(L.UNLOCK_ICON) ~= nil).toBe(true)
+end
+
+@test("with everything on, the page and its open card stay inside the window")
+local function fits()
+    Set("overpower", { showText = true, rageEnabled = true, barGlow = true, showCountdown = true,
+        countdownAutoSize = false, iconOnNameplate = true, nameplateBoth = true })
+    Open("overpower")
+    local panel = Panel()
+    for _, card in ipairs(Cards()) do
+        mock.click(Card(card))
+        Each(Page(), function(region)
+            if region:IsVisible() and region:GetBottom() then
+                expect(region:GetBottom() >= panel:GetBottom()).toBe(true)
+            end
+        end)
+    end
 end

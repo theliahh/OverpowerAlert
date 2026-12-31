@@ -153,9 +153,17 @@ local function Update()
     end
 end
 
--- Glows the ability's buttons for a few seconds (Preview, /opa test).
-function ns.PreviewBarGlow(abilityKey)
-    previewUntil[abilityKey] = GetTime() + PREVIEW_SECONDS
+-- Glows the ability's buttons for a few seconds (/opa test), or with `hold`
+-- (the options window's Preview) until ns.EndBarGlowPreviews.
+function ns.PreviewBarGlow(abilityKey, hold)
+    previewUntil[abilityKey] = hold and math.huge or GetTime() + PREVIEW_SECONDS
+    Update()
+end
+
+function ns.EndBarGlowPreviews()
+    for key, untilTime in pairs(previewUntil) do
+        if untilTime == math.huge then previewUntil[key] = 0 end
+    end
     Update()
 end
 

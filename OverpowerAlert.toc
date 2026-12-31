@@ -19,4 +19,7 @@ OverpowerAlert.lua
 Display.lua
 ActionBars.lua
 Extras.lua
+OptionsWidgets.lua
+OptionsAlerts.lua
+OptionsGeneral.lua
 Options.lua

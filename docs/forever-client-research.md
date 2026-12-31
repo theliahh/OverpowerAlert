@@ -159,7 +159,7 @@ All verified in-game unless marked.
 - Nameplate offsets: the icon's facing edge is anchored to the chosen side of the plate, plus the saved `nameplateX`/`nameplateY`. These replaced the single `nameplateGap`, which `LoadSettings` converts.
 - Action bar glow (`ActionBars.lua`; unverified in-game): every 0.1 s while a glow is wanted, it scans `ActionBarButtonEventsFrame.frames`, the Blizzard bar buttons by name, LibActionButton's `buttonRegistry`, and EllesmereUI's `EABButton<slot>` buttons (which EllesmereUI removes from Blizzard's registry). Each visible button's spell comes from `GetActionInfo` on its `"action"` attribute, falling back to `button.action` (secret in combat on 12.x, per EllesmereUI's comments) (macros through `GetMacroSpell`) or LAB's `button:GetSpellId()`. LibCustomGlow glows use their own key, so they don't clash with other addons' glows on the same button.
 - Text: every string the addon shows is in `Strings.lua` as `ns.L.KEY`, loaded before `OverpowerAlert.lua` (ability names and descriptions are built from it at load). A missing key shows the key itself. Translations go in a per-locale file loaded right after it.
-- Adding or removing files in the TOC needs a full client restart; `/reload` isn't enough.
+- Adding or removing files in the TOC may need a full client restart. Retail has picked up new files on `/reload` since 9.0.1; whether Forever does is untested. `Options.lua` asks for a restart if the options files didn't load.
 
 ## Releases and packaging
 

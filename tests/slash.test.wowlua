@@ -1,0 +1,105 @@
+-- /opa <alert> opens the options window on that alert's page; the other
+-- commands work as before.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@afterEach
+local function reset()
+    SettingsPanel:Hide()
+    ns.SetUnlocked(nil, nil, false)
+    ns.ResetProfile()
+end
+
+local function Each(root, fn)
+    for _, region in ipairs({ root:GetRegions() }) do fn(region) end
+    for _, child in ipairs({ root:GetChildren() }) do
+        fn(child)
+        Each(child, fn)
+    end
+end
+
+-- What the window shows: an alert page's title, "list", or nil when closed.
+local function Showing()
+    if not SettingsPanel:IsShown() or not Panel():IsVisible() then return nil end
+    local view
+    Each(Panel(), function(region)
+        if not view and region.loaders and region:IsVisible() then view = region end
+    end)
+    local title
+    Each(view, function(region)
+        if region.GetObjectType and region:GetObjectType() == "FontString"
+            and region:GetFontObject() == GameFontNormalLarge then title = region:GetText() end
+    end)
+    return title or "list"
+end
+
+local function Slash(text)
+    SettingsPanel:Hide()
+    mock.slash(text)
+end
+
+@test("/opa revenge and /opa rev open Revenge's page")
+local function revenge()
+    Slash("/opa revenge")
+    expect(Showing()).toBe(L.REVENGE)
+    Slash("/opa rev")
+    expect(Showing()).toBe(L.REVENGE)
+end
+
+@test("/opa op, vr and ex open Overpower's, Victory Rush's and Execute's pages")
+local function shortNames()
+    Slash("/opa op")
+    expect(Showing()).toBe(L.OVERPOWER)
+    Slash("/opa vr")
+    expect(Showing()).toBe(L.VICTORY_RUSH)
+    Slash("/opa ex")
+    expect(Showing()).toBe(L.EXECUTE)
+end
+
+@test("/opa shout and battleshout open Battle Shout's page; weapon and weaponenhancement, Weapon Enhancement's")
+local function reminders()
+    for _, word in ipairs({ "shout", "battleshout" }) do
+        Slash("/opa " .. word)
+        expect(Showing()).toBe(L.BATTLE_SHOUT)
+    end
+    for _, word in ipairs({ "weapon", "weaponenhancement" }) do
+        Slash("/opa " .. word)
+        expect(Showing()).toBe(L.WEAPON_ENHANCEMENT)
+    end
+end
+
+@test("/opa test shout says it doesn't know the ability, and opens nothing")
+local function testShout()
+    Slash("/opa test shout")
+    expect(Showing()).toBe(nil)
+    local printed = table.concat(mock.printed(), "\n")
+    expect(printed:find(L.UNKNOWN_ABILITY:format("shout"), 1, true) ~= nil).toBe(true)
+end
+
+@test("/opa alone, or with a word it doesn't know, opens the list")
+local function list()
+    Slash("/opa")
+    expect(Showing()).toBe("list")
+    Slash("/opa hello")
+    expect(Showing()).toBe("list")
+end
+
+@test("/opa test revenge, toggle rev and unlock op work as before")
+local function others()
+    Slash("/opa test revenge")
+    expect(_G["OverpowerAlertRevengeIconFrame"]).toBeShown()
+    expect(Showing()).toBe(nil)
+    local before = ns.Config("revenge").enabled
+    Slash("/opa toggle rev")
+    expect(ns.Config("revenge").enabled).toBe(not before)
+    Slash("/opa unlock op")
+    expect(ns.IsUnlocked("overpower", "text")).toBe(true)
+    expect(Showing()).toBe(nil)
+end

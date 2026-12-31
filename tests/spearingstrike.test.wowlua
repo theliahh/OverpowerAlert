@@ -1,0 +1,218 @@
+-- Spearing Strike: an icon and an action bar glow for Giants and Dragonkin,
+-- with the target's creature type readable or hidden by the game.
+import test, beforeEach, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior", timeout = 120 })
+
+local _, ns = ...
+local L = ns.L
+
+local SPEARING = 1310222
+local TYPES = { Beast = 1, Dragonkin = 2, Demon = 3, Elemental = 4, Giant = 5, Undead = 6, Humanoid = 7 }
+local cooling, known, mob = false, true, nil
+
+@beforeEach
+local function setup()
+    cooling, known = false, true
+    mock.fake("IsPlayerSpell", function(id) return known and id == SPEARING end)
+    mock.stub(C_Spell, "GetSpellCooldown", function(id)
+        return { isActive = cooling and id == SPEARING, isOnGCD = false, duration = 0, startTime = 0 }
+    end)
+    local cfg = ns.SpearingStrikeConfig()
+    cfg.enabled = true
+    ns.ApplyExtras()
+end
+
+@afterEach
+local function reset()
+    mock.player:target(nil)
+    if mob then mob:despawn() end
+    mob = nil
+    mock.leaveInstance()
+    ns.LockAllExtras()
+    ns.ResetProfile()
+    mock.waitSeconds(0.6)
+end
+
+local function Target(kind)
+    if mob then mob:despawn() end
+    mob = mock.spawnUnit({ name = kind, creatureType = kind, creatureTypeID = TYPES[kind], reaction = "hostile", level = 60 })
+    mock.player:target(mob)
+    mock.waitSeconds(0.3)
+end
+
+local function icon() return _G["OverpowerAlertSpearingStrikeFrame"] end
+
+@test("off by default, with both parts ready to go")
+local function defaults()
+    ns.ResetProfile()
+    local cfg = ns.SpearingStrikeConfig()
+    expect(cfg.enabled).toBe(false)
+    expect(cfg.showIcon).toBe(true)
+    expect(cfg.barGlow).toBe(true)
+    Target("Giant")
+    expect(icon()).never.toBeShown()
+end
+
+@test("readable: the icon shows for Giants and Dragonkin only")
+local function readable()
+    for kind, id in pairs(TYPES) do
+        Target(kind)
+        local match, hiddenType = ns.SpearingStrikeTarget()
+        expect(match).toBe(id == 2 or id == 5)
+        expect(hiddenType).toBe(nil)
+        expect(icon():IsShown()).toBe(id == 2 or id == 5)
+    end
+end
+
+@test("hides on cooldown, unlearned, on a dead target and with no target")
+local function conditions()
+    Target("Giant")
+    expect(icon()).toBeShown()
+    cooling = true
+    mock.fireEvent("SPELL_UPDATE_COOLDOWN")
+    expect(icon()).never.toBeShown()
+    cooling = false
+    mock.fireEvent("SPELL_UPDATE_COOLDOWN")
+    expect(icon()).toBeShown()
+    known = false
+    mock.fireEvent("SPELLS_CHANGED")
+    expect(icon()).never.toBeShown()
+    known = true
+    mock.fireEvent("SPELLS_CHANGED")
+    expect(icon()).toBeShown()
+    mob:kill()
+    mock.waitSeconds(0.6)
+    expect(icon()).never.toBeShown()
+    mock.player:target(nil)
+    expect(icon()).never.toBeShown()
+end
+
+@test("the icon can be turned off on its own")
+local function iconOff()
+    ns.SpearingStrikeConfig().showIcon = false
+    ns.ApplyExtras()
+    Target("Giant")
+    expect(icon()).never.toBeShown()
+end
+
+-- A stand-in for the action bar button: `want` says whether it should glow.
+local function BarButton()
+    mock.fake("GetActionInfo", function(slot) if slot == 1 then return "spell", SPEARING, "spell" end end)
+    return _G["ActionButton1"]
+end
+
+local function Glowing(button)
+    local f = button["_ProcGlowOverpowerAlertBar"]
+    return f ~= nil and f:IsShown()
+end
+
+@test("readable: the action button glows for a Giant, stops for a Beast, and has its own switch")
+local function barGlow()
+    local button = BarButton()
+    Target("Giant")
+    expect(Glowing(button)).toBe(true)
+    Target("Beast")
+    expect(Glowing(button)).toBe(false)
+    ns.SpearingStrikeConfig().barGlow = false
+    Target("Dragonkin")
+    expect(Glowing(button)).toBe(false)
+    expect(icon()).toBeShown()
+    ns.SpearingStrikeConfig().barGlow = true
+    ns.SpearingStrikeConfig().showIcon = false
+    mock.waitSeconds(0.6)
+    expect(Glowing(button)).toBe(true)
+    expect(icon()).never.toBeShown()
+end
+
+@test("hidden: every type and glow style goes through the gate without errors")
+local function hidden()
+    local button = BarButton()
+    mock.enterInstance("party")
+    mock.player:enterCombat()
+    for _, style in ipairs(ns.GLOW_STYLES) do
+        local cfg = ns.SpearingStrikeConfig()
+        cfg.glow, cfg.barGlowStyle = style.value, style.value
+        ns.ApplyExtras()
+        for kind in pairs(TYPES) do
+            Target(kind)
+            expect((ns.SpearingStrikeTarget())).toBe("hidden")
+            expect(icon()).toBeShown()
+            expect(icon().texture).never.toBeShown()
+            expect(Glowing(button)).toBe(false)
+        end
+    end
+    mock.player:leaveCombat()
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("back from hidden to readable, the icon itself shows again; a preview shows it too")
+local function backToReadable()
+    mock.enterInstance("party")
+    Target("Beast")
+    expect(icon().texture).never.toBeShown()
+    ns.PreviewExtras("spearingStrike")
+    expect(icon().texture).toBeShown()
+    mock.waitSeconds(3.6)
+    expect(icon().texture).never.toBeShown()
+    ns.SetExtrasUnlocked("spearingStrike", true)
+    expect(icon().texture).toBeShown()
+    ns.SetExtrasUnlocked("spearingStrike", false)
+    mock.leaveInstance()
+    Target("Giant")
+    expect(icon().texture).toBeShown()
+end
+
+@test("the settings go through export and import, and bad values are fixed")
+local function roundTrip()
+    local cfg = ns.SpearingStrikeConfig()
+    cfg.showIcon, cfg.barGlow, cfg.glow, cfg.barGlowStyle, cfg.iconSize = false, false, "pixel", "button", 70
+    cfg.iconPos = { "TOP", "CENTER", 3, -9 }
+    ns.ImportProfile(ns.ExportProfile(), "Spear")
+    cfg = ns.SpearingStrikeConfig()
+    expect(cfg.enabled).toBe(true)
+    expect(cfg.showIcon).toBe(false)
+    expect(cfg.barGlow).toBe(false)
+    expect(cfg.glow).toBe("pixel")
+    expect(cfg.barGlowStyle).toBe("button")
+    expect(cfg.iconSize).toBe(70)
+    expect(cfg.iconPos[4]).toBe(-9)
+    cfg.glow, cfg.barGlow = "sparkles", "yes"
+    ns.ImportProfile(ns.ExportProfile(), "Fixed")
+    expect(ns.SpearingStrikeConfig().glow).toBe("proc")
+    expect(ns.SpearingStrikeConfig().barGlow).toBe(true)
+    ns.SetProfile("Default")
+    ns.DeleteProfile("Spear")
+    ns.DeleteProfile("Fixed")
+end
+
+@test("the Extras tab has its settings, shown only while it's on")
+local function options()
+    ns.SpearingStrikeConfig().enabled = false
+    ns.OpenOptions()
+    local boxes = {}
+    local f = EnumerateFrames()
+    while f do
+        if f.label and f.label.GetText then boxes[f.label:GetText() or ""] = f end
+        f = EnumerateFrames(f)
+    end
+    local panel = boxes[L.ENABLE_SPEARING_STRIKE]:GetParent():GetParent():GetParent()
+    for _, child in ipairs({ panel:GetChildren() }) do
+        if child.GetText and child:GetText() == L.EXTRAS and child:IsEnabled() then mock.click(child) end
+    end
+    ns.RefreshOptions()
+    expect(boxes[L.SPEARING_STRIKE_BAR_GLOW]).never.toBeVisible()
+    ns.SpearingStrikeConfig().enabled = true
+    ns.RefreshOptions()
+    expect(boxes[L.SPEARING_STRIKE_BAR_GLOW]).toBeVisible()
+    expect(boxes[L.SPEARING_STRIKE_SHOW_ICON]).toBeVisible()
+    local scroll = boxes[L.ENABLE_SPEARING_STRIKE]:GetParent():GetParent()
+    scroll:SetVerticalScroll(scroll:GetVerticalScrollRange())
+    mock.waitFrames(2)
+    mock.screenshot("spearing-options")
+    mock.click(boxes[L.SPEARING_STRIKE_BAR_GLOW])
+    expect(ns.SpearingStrikeConfig().barGlow).toBe(false)
+    mock.click(boxes[L.SPEARING_STRIKE_SHOW_ICON])
+    expect(ns.SpearingStrikeConfig().showIcon).toBe(false)
+end

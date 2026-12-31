@@ -23,8 +23,13 @@ for _, ability in ipairs(ns.ABILITIES) do
     for _, id in ipairs(ability.ids) do spellOwner[id] = ability.key end
 end
 
+-- Spearing Strike's buttons glow on targets it hits harder (SpearingStrike.lua).
+local SPEARING = "spearingStrike"
+spellOwner[ns.SPEARING_STRIKE] = SPEARING
+
 local previewUntil = {} -- [abilityKey] = time
 local glowing = {}      -- [button] = glow style it has now
+local gates = {}        -- [button] = type gate, for a target whose type is hidden
 
 local function Readable(v)
     return not (issecretvalue and issecretvalue(v))
@@ -121,22 +126,50 @@ local function WantedStyle(abilityKey)
     return nil
 end
 
+-- Spearing Strike's glow style, or nil for none. While the game hides the
+-- target's type, that type too: the glow then goes through a gate.
+local function SpearingStyle()
+    local cfg = ns.SpearingStrikeConfig()
+    if not (cfg and cfg.enabled and cfg.barGlow) or cfg.barGlowStyle == "none" then return nil end
+    if GetTime() < (previewUntil[SPEARING] or 0) then return cfg.barGlowStyle end
+    local match, hiddenType = ns.SpearingStrikeTarget()
+    if match then return cfg.barGlowStyle, hiddenType end
+end
+
 local function Update()
     local styles, any = {}, false
+    local spearing, hiddenType = SpearingStyle()
+    local hidden = not Readable(hiddenType)
+    styles[SPEARING] = spearing
+    any = spearing ~= nil
     for _, ability in ipairs(ns.ABILITIES) do
         local style = WantedStyle(ability.key)
         styles[ability.key] = style
         any = any or style ~= nil
     end
 
-    local want = {} -- [button] = style
+    local want = {}  -- [button] = style
+    local gated = {} -- [button] = true: Spearing Strike's, with the type hidden
     if any then
         ForEachButton(function(button)
             if not button:IsVisible() then return end
             local id = ButtonSpell(button)
             local style = id and styles[spellOwner[id]]
-            if style then want[button] = style end
+            if not style then return end
+            if hidden and spellOwner[id] == SPEARING then
+                gated[button] = true
+            else
+                want[button] = style
+            end
         end)
+    end
+
+    for button, gate in pairs(gates) do
+        if not gated[button] then gate:Hide() end
+    end
+    for button in pairs(gated) do
+        gates[button] = gates[button] or ns.CreateTypeGate(button)
+        gates[button]:Show(hiddenType, spearing)
     end
 
     for button, style in pairs(glowing) do

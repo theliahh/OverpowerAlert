@@ -29,6 +29,7 @@
       "Strings.lua",
       "OverpowerAlert.lua",
       "Display.lua",
+      "SpearingStrike.lua",
       "ActionBars.lua",
       "Extras.lua",
       "Options.lua"

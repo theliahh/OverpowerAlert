@@ -17,6 +17,7 @@ Libs\LibCustomGlow-1.0\LibCustomGlow-1.0.lua
 Strings.lua
 OverpowerAlert.lua
 Display.lua
+SpearingStrike.lua
 ActionBars.lua
 Extras.lua
 Options.lua

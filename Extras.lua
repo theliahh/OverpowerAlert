@@ -5,7 +5,7 @@ local L = ns.L -- all text lives in Strings.lua
 -- its condition holds, rather than an alert that fades out, so these icons are
 -- separate from Display.lua's ability elements. Both can be unlocked to move,
 -- reset and previewed from the Extras tab; positions and sizes live in the
--- profile (ns.BattleShoutConfig, ns.WeaponEnhancementConfig).
+-- profile (ns.BattleShoutConfig, ns.WeaponEnhancementConfig, ns.SpearingStrikeConfig).
 --
 -- A middle-click dismisses a reminder: it stays hidden until a fight that
 -- starts after the dismissal ends, the UI reloads, or its own buff is renewed.
@@ -23,7 +23,7 @@ local SAMPLE_LEFT = 25   -- seconds a preview or unlocked icon's countdown shows
 local STRATA = "LOW"
 
 --------------------------------------------------------------------------------
--- State shared by both reminders
+-- State shared by the reminders
 --------------------------------------------------------------------------------
 
 local icons = {}         -- [key] = icon (see CreateIcon)
@@ -264,6 +264,7 @@ local function CreateIcon(opts)
     border:SetPoint("TOPLEFT", -1, 1)
     border:SetPoint("BOTTOMRIGHT", 1, -1)
     border:SetColorTexture(0, 0, 0, 1)
+    icon.border = border
     local texture = f:CreateTexture(nil, "ARTWORK")
     texture:SetAllPoints()
     texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
@@ -707,12 +708,86 @@ local function SetupWeaponEnhancement()
 end
 
 --------------------------------------------------------------------------------
+-- Spearing Strike: up while the target is one it hits harder, a Giant or a
+-- Dragonkin. While the game hides the target's type, the frame is up for any
+-- enemy with nothing drawn on it but a type gate (SpearingStrike.lua), which
+-- shows the icon only on the right ones. In a group it then holds its place
+-- either way, and it can't be dismissed, as it would catch clicks unseen.
+--------------------------------------------------------------------------------
+
+local SPEARING_STRIKE_ICON = 132154 -- Ability_Impale
+
+local function SpearingTexture()
+    local texture = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(ns.SPEARING_STRIKE)
+    return texture or SPEARING_STRIKE_ICON
+end
+
+-- Draws the icon itself, or leaves it to the gate (`gated`).
+local function SetGated(icon, gated)
+    icon.border:SetShown(not gated)
+    icon.texture:SetShown(not gated)
+    icon.catcher:SetShown(not gated)
+    if not gated and icon.gate then icon.gate:Hide() end
+end
+
+local function UpdateSpearingStrike()
+    local icon = icons.spearingStrike
+    if not icon or icon.unlocked then return end
+    local f, cfg = icon.frame, ns.SpearingStrikeConfig()
+    local match, hiddenType = false, nil
+    if Previewing(icon) then
+        match = true
+    elseif cfg.enabled and cfg.showIcon and not icon.dismissed and not HiddenByPlace() then
+        match, hiddenType = ns.SpearingStrikeTarget()
+    end
+    if not match then
+        f:Hide()
+        SetGated(icon, false)
+        return
+    end
+    f:Show()
+    if match == "hidden" then
+        SetGlow(icon, nil)
+        SetGated(icon, true)
+        icon.gate = icon.gate or ns.CreateTypeGate(f, icon.decorate)
+        icon.gate:Show(hiddenType, cfg.glow)
+    else
+        SetGated(icon, false)
+        SetGlow(icon, cfg.glow)
+    end
+end
+
+local function SetupSpearingStrike()
+    local icon = CreateIcon({
+        key = "spearingStrike", name = "OverpowerAlertSpearingStrikeFrame", label = L.SPEARING_STRIKE,
+        defaultX = 60, defaultY = -150, config = ns.SpearingStrikeConfig,
+    })
+    icon.update = UpdateSpearingStrike
+    icon.texture:SetTexture(SpearingTexture())
+    icon.onUnlock = function(on)
+        if on then SetGated(icon, false) end
+    end
+    -- The same look as the icon's own.
+    icon.decorate = function(look)
+        local border = look:CreateTexture(nil, "BACKGROUND")
+        border:SetPoint("TOPLEFT", -1, 1)
+        border:SetPoint("BOTTOMRIGHT", 1, -1)
+        border:SetColorTexture(0, 0, 0, 1)
+        local texture = look:CreateTexture(nil, "ARTWORK")
+        texture:SetAllPoints()
+        texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        texture:SetTexture(SpearingTexture())
+    end
+end
+
+--------------------------------------------------------------------------------
 -- Updating
 --------------------------------------------------------------------------------
 
 local function UpdateAll()
     UpdateBattleShout()
     UpdateWeaponEnhancement()
+    UpdateSpearingStrike()
 end
 
 -- Settings changed (Extras tab, profile switch): sizes, positions, looks.
@@ -751,7 +826,8 @@ local function SetGroupUnlocked(value)
     for _, icon in ipairs(ORDER) do
         -- Show every reminder that's on, so the layout can be seen. They're
         -- click-through: the handle underneath takes the drag.
-        local show = value and icon.config().enabled or false
+        local cfg = icon.config()
+        local show = value and cfg.enabled and cfg.showIcon ~= false or false
         if show or icon.unlocked then
             icon.unlocked = show
             icon.previewUntil = 0
@@ -945,6 +1021,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         UpdateAll()
     elseif event == "UNIT_INVENTORY_CHANGED" then
         if ... == "player" then UpdateWeaponEnhancement() end
+    elseif event == "PLAYER_TARGET_CHANGED" or event == "SPELL_UPDATE_COOLDOWN" then
+        UpdateSpearingStrike()
     else -- equipment or bags changed
         UpdateWeaponEnhancement()
     end
@@ -963,6 +1041,7 @@ function ns.InitExtras()
     icons.battleShout.texture:SetTexture(tex or BATTLE_SHOUT_ICON)
     icons.battleShout.update = UpdateBattleShout
     SetupWeaponEnhancement()
+    SetupSpearingStrike()
 
     ready = true
     fighting = InCombatLockdown() and true or false
@@ -978,6 +1057,8 @@ function ns.InitExtras()
     events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     events:RegisterEvent("BAG_UPDATE_DELAYED")
     events:RegisterEvent("PLAYER_UPDATE_RESTING")
+    events:RegisterEvent("PLAYER_TARGET_CHANGED")
+    events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
     pcall(events.RegisterEvent, events, "TRAIT_CONFIG_UPDATED")
     pcall(events.RegisterUnitEvent, events, "UNIT_INVENTORY_CHANGED", "player")
     pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")

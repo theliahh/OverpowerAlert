@@ -501,7 +501,7 @@ local EXTRAS_DEFAULTS = {
     hideOutsideInstances = false, -- every reminder hides outside dungeons, raids, battlegrounds, arenas
 }
 
--- The Extras tab's reminders and their defaults (positions aside). Both start
+-- The Extras tab's reminders and their defaults (positions aside). All start
 -- off, so players who update don't see new icons appear.
 local BATTLE_SHOUT_DEFAULTS = {
     enabled = false,
@@ -517,10 +517,19 @@ local WEAPON_ENHANCEMENT_DEFAULTS = {
     iconSize = 48,
 }
 
+local SPEARING_STRIKE_DEFAULTS = {
+    enabled = false,
+    showIcon = true,
+    iconSize = 48,
+    glow = "proc",         -- the icon's, one of ns.GLOW_STYLES
+    barGlow = true,        -- its buttons on the action bars glow too
+    barGlowStyle = "proc", -- one of ns.GLOW_STYLES
+}
+
 local CHANNELS = { Master = true, SFX = true, Dialog = true, Ambience = true, Music = true }
 
 -- Every top-level key of a profile.
-local PROFILE_KEYS = { "general", "extras", "battleShout", "weaponEnhancement" }
+local PROFILE_KEYS = { "general", "extras", "battleShout", "weaponEnhancement", "spearingStrike" }
 for _, ability in ipairs(ns.ABILITIES) do PROFILE_KEYS[#PROFILE_KEYS + 1] = ability.key end
 
 local function DeepCopy(t)
@@ -574,7 +583,7 @@ local function NormalizeCountdown(cfg, defaults)
         defaults.countdownSize) + 0.5)
 end
 
--- Shared by both Extras reminders: on/off and a whole-pixel icon size.
+-- Shared by the Extras reminders: on/off and a whole-pixel icon size.
 local function NormalizeReminder(cfg, defaults)
     if type(cfg) ~= "table" then cfg = {} end
     cfg.enabled = cfg.enabled == true
@@ -587,6 +596,18 @@ local function NormalizeBattleShout(cfg)
     cfg.hideActive = cfg.hideActive == true
     if not IsOption(ns.GLOW_STYLES, cfg.glow) then cfg.glow = BATTLE_SHOUT_DEFAULTS.glow end
     NormalizeCountdown(cfg, BATTLE_SHOUT_DEFAULTS)
+    return cfg
+end
+
+local function NormalizeSpearingStrike(cfg)
+    local defaults = SPEARING_STRIKE_DEFAULTS
+    cfg = NormalizeReminder(cfg, defaults)
+    for _, k in ipairs({ "showIcon", "barGlow" }) do
+        if type(cfg[k]) ~= "boolean" then cfg[k] = defaults[k] end
+    end
+    for _, k in ipairs({ "glow", "barGlowStyle" }) do
+        if not IsOption(ns.GLOW_STYLES, cfg[k]) then cfg[k] = defaults[k] end
+    end
     return cfg
 end
 
@@ -657,6 +678,7 @@ local function NormalizeProfile(profile)
     profile.extras = NormalizeExtras(profile.extras)
     profile.battleShout = NormalizeBattleShout(profile.battleShout)
     profile.weaponEnhancement = NormalizeReminder(profile.weaponEnhancement, WEAPON_ENHANCEMENT_DEFAULTS)
+    profile.spearingStrike = NormalizeSpearingStrike(profile.spearingStrike)
     for _, ability in ipairs(ns.ABILITIES) do
         profile[ability.key] = NormalizeAbility(ability, profile[ability.key])
     end
@@ -844,6 +866,10 @@ end
 
 function ns.WeaponEnhancementConfig()
     return active.weaponEnhancement
+end
+
+function ns.SpearingStrikeConfig()
+    return active.spearingStrike
 end
 
 -- Re-reads which profile is in use and, if it changed, applies it on screen
@@ -1125,6 +1151,7 @@ local function RebuildProfile(data)
         extras = CopyKnown(EXTRAS_DEFAULTS, data.extras, { "groupPos" }),
         battleShout = CopyKnown(BATTLE_SHOUT_DEFAULTS, data.battleShout, { "iconPos" }),
         weaponEnhancement = CopyKnown(WEAPON_ENHANCEMENT_DEFAULTS, data.weaponEnhancement, { "iconPos" }),
+        spearingStrike = CopyKnown(SPEARING_STRIKE_DEFAULTS, data.spearingStrike, { "iconPos" }),
     }
     for _, ability in ipairs(ns.ABILITIES) do
         profile[ability.key] = CopyKnown(Defaults(ability), data[ability.key], { "textPos", "iconPos" })
@@ -1239,7 +1266,7 @@ local function Readable(v)
     return not (issecretvalue and issecretvalue(v))
 end
 
--- Extras.lua uses these too.
+-- Extras.lua and SpearingStrike.lua use these too.
 ns.IsKnown, ns.Readable = IsKnown, Readable
 
 function ns.GetSpellID(abilityKey)
@@ -1272,10 +1299,9 @@ function ns.ShortOnRage(abilityKey)
     return usable == false and noPower == true
 end
 
--- Whether the ability is on its own cooldown (not just the global cooldown).
+-- Whether the spell is on its own cooldown (not just the global cooldown).
 -- If the game won't say, assume it isn't.
-local function OnCooldown(abilityKey)
-    local id = state[abilityKey].spellID
+function ns.SpellOnCooldown(id)
     if not (id and C_Spell and C_Spell.GetSpellCooldown) then return false end
     local ok, info = pcall(C_Spell.GetSpellCooldown, id)
     if not ok or type(info) ~= "table" then return false end
@@ -1285,6 +1311,10 @@ local function OnCooldown(abilityKey)
     end
     local duration = info.duration
     return type(duration) == "number" and Readable(duration) and duration > 1.6
+end
+
+local function OnCooldown(abilityKey)
+    return ns.SpellOnCooldown(state[abilityKey].spellID)
 end
 ns.OnCooldown = OnCooldown
 

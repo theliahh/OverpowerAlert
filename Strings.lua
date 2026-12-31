@@ -311,6 +311,12 @@ L.HIDE_WHILE_ACTIVE = "Hide while Battle Shout is active (it still shows with 30
 L.WEAPON_ENHANCEMENT_DESCRIPTION = "Out of combat, shows a sharpening stone or weightstone when a weapon has nothing on it and " ..
     "you carry a stone that fits. Click it to apply the stone."
 L.ENABLE_WEAPON_ENHANCEMENT = "Enable the Weapon Enhancement reminder"
+L.SPEARING_STRIKE = "Spearing Strike"
+L.SPEARING_STRIKE_DESCRIPTION = "Points out Giants and Dragonkin, which Spearing Strike hits harder, while it's off cooldown. " ..
+    "Works in any stance. Mounted targets aren't covered."
+L.ENABLE_SPEARING_STRIKE = "Enable the Spearing Strike reminder"
+L.SPEARING_STRIKE_SHOW_ICON = "Show an icon"
+L.SPEARING_STRIKE_BAR_GLOW = "Glow Spearing Strike on your action bars"
 L.MAIN_HAND = "main hand"
 L.OFF_HAND = "off hand"
 L.MAIN_HAND_SHORT = "MH" -- on the Weapon Enhancement icon

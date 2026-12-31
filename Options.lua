@@ -980,6 +980,38 @@ local function BuildExtrasPage(content)
         enableLabel = L.ENABLE_WEAPON_ENHANCEMENT, config = ns.WeaponEnhancementConfig,
     })
 
+    Section({
+        key = "spearingStrike", title = L.SPEARING_STRIKE, description = L.SPEARING_STRIKE_DESCRIPTION,
+        enableLabel = L.ENABLE_SPEARING_STRIKE, config = ns.SpearingStrikeConfig,
+        build = function(group, enable)
+            local cfg = ns.SpearingStrikeConfig
+            -- A checkbox and, under it, the glow style in setting `styleKey`.
+            local function Part(label, key, glowLabel, styleKey)
+                local cb = Checkbox(group, label, cfg, key)
+                local styleLabel = Label(group, glowLabel)
+                styleLabel:SetPoint("TOPLEFT", cb, "BOTTOMLEFT", 4, -4)
+                local style = CreateRadioDropdown(group, 160,
+                    function() return ns.GLOW_STYLES end,
+                    function() return cfg()[styleKey] end,
+                    function(value)
+                        cfg()[styleKey] = value
+                        ns.ApplyExtras()
+                    end)
+                style:SetPoint("TOPLEFT", styleLabel, "BOTTOMLEFT", 0, -6)
+                menus[#menus + 1] = style
+                return cb, style
+            end
+            local bar, barStyle = Part(L.SPEARING_STRIKE_BAR_GLOW, "barGlow", L.BUTTON_GLOW, "barGlowStyle")
+            bar:SetPoint("TOPLEFT", enable, "BOTTOMLEFT", 0, 0)
+            local preview = CreateButton(group, L.PREVIEW, 80)
+            preview:SetPoint("LEFT", barStyle, "RIGHT", 10, 0)
+            preview:SetScript("OnClick", function() ns.PreviewBarGlow("spearingStrike") end)
+            local icon, iconStyle = Part(L.SPEARING_STRIKE_SHOW_ICON, "showIcon", L.ICON_GLOW, "glow")
+            icon:SetPoint("TOPLEFT", barStyle, "BOTTOMLEFT", -4, -8)
+            return iconStyle
+        end,
+    })
+
     Relayout = function()
         local prev
         for _, s in ipairs(sections) do

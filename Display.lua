@@ -248,11 +248,12 @@ local function StopGlow(f)
     LCG.AutoCastGlow_Stop(f)
 end
 
-local function StartGlow(f, style)
+-- `quiet`: without the proc glow's opening burst.
+local function StartGlow(f, style, quiet)
     StopGlow(f)
     if not LCG then return end
     if style == "proc" then
-        LCG.ProcGlow_Start(f, { startAnim = true })
+        LCG.ProcGlow_Start(f, { startAnim = not quiet })
     elseif style == "button" then
         LCG.ButtonGlow_Start(f)
     elseif style == "pixel" then

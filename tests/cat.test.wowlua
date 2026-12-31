@@ -1,0 +1,106 @@
+-- The easter egg: five quick clicks on the options window's title bring out a
+-- dancing cat, and five more or closing the window send it away. It's out from
+-- the start for a character whose name starts with "Ahl".
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+
+@afterEach
+local function reset() SettingsPanel:Hide() end
+
+-- The button lying over the title.
+local function TitleButton()
+    local title
+    for _, region in ipairs({ Panel():GetRegions() }) do
+        if region.GetText and region:GetText() == L.ADDON_TITLE then title = region end
+    end
+    for _, child in ipairs({ Panel():GetChildren() }) do
+        local _, to = child:GetPoint(1)
+        if to == title and child:GetObjectType() == "Button" then return child end
+    end
+end
+
+local function Cat()
+    for _, region in ipairs({ Panel():GetRegions() }) do
+        if region:GetObjectType() == "Texture" and region:GetWidth() == 88 then return region end
+    end
+end
+
+local function CatShows()
+    local cat = Cat()
+    return cat ~= nil and cat:IsVisible()
+end
+
+local function Click(times)
+    for _ = 1, times do mock.click(TitleButton()) end
+end
+
+@test("five clicks on the title bring the cat out, dancing, and five more send it away")
+local function comesAndGoes()
+    ns.OpenOptions()
+    Click(4)
+    expect(CatShows()).toBe(false)
+    Click(1)
+    expect(CatShows()).toBe(true)
+    expect(Cat():GetAnimationGroups():IsPlaying()).toBe(true)
+    Click(5)
+    expect(CatShows()).toBe(false)
+end
+
+@test("slow clicks don't count")
+local function slowClicks()
+    ns.OpenOptions()
+    Click(4)
+    mock.waitSeconds(2)
+    Click(1)
+    expect(CatShows()).toBe(false)
+end
+
+@test("closing the window sends the cat away")
+local function closing()
+    ns.OpenOptions()
+    Click(5)
+    expect(CatShows()).toBe(true)
+    SettingsPanel:Hide()
+    ns.OpenOptions()
+    expect(CatShows()).toBe(false)
+end
+
+@test("for a name starting with Ahl the cat is out each time the window opens; clicks still send it away")
+local function byName()
+    mock.stub(_G, "UnitName", function() return "Ahlexander" end)
+    ns.OpenOptions()
+    expect(CatShows()).toBe(true)
+    expect(Cat():GetAnimationGroups():IsPlaying()).toBe(true)
+    Click(5)
+    expect(CatShows()).toBe(false)
+    SettingsPanel:Hide()
+    ns.OpenOptions()
+    expect(CatShows()).toBe(true)
+end
+
+@test("other names, Ahl in the middle included, don't bring it out")
+local function otherNames()
+    for _, name in ipairs({ "Thrahl", "Dahlia", "Ah" }) do
+        mock.stub(_G, "UnitName", function() return name end)
+        ns.OpenOptions()
+        expect(CatShows()).toBe(false)
+        SettingsPanel:Hide()
+    end
+end
+
+@test("the cat stays inside the window, clear of the title")
+local function fits()
+    ns.OpenOptions()
+    Click(5)
+    local cat, panel = Cat(), Panel()
+    expect(cat:GetRight() <= panel:GetRight()).toBe(true)
+    expect(cat:GetTop() - 22 <= panel:GetTop()).toBe(true) -- its cell's top quarter is empty
+    expect(cat:GetLeft() > TitleButton():GetRight()).toBe(true)
+end

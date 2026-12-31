@@ -53,6 +53,63 @@ local function CreateTab(parent, text)
     return tab
 end
 
+-- Easter egg: clicking the window's title five times brings out doncer,
+-- on the line under the tabs. Five more, or closing the window, sends it away.
+-- For a character whose name starts with CAT_NAME it's out from the start.
+-- Media\cat.tga holds its 125 frames, 16 to a row in 64x64 cells.
+local CAT_CLICKS, CAT_PAUSE = 5, 1 -- clicks further apart (seconds) start over
+local CAT_NAME = "Ahl"
+
+local function AddCat(title, floor)
+    local cat, dance
+    local clicks, last = 0, 0
+
+    local function Toggle()
+        if cat and cat:IsShown() then
+            cat:Hide()
+            dance:Stop()
+            return
+        end
+        if not cat then -- made on first use, so the picture isn't loaded before
+            cat = panel:CreateTexture(nil, "OVERLAY")
+            cat:SetTexture("Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\cat.tga")
+            cat:SetSize(88, 88)
+            -- The cat fills the middle half of its cell: this stands it on the line,
+            -- just short of the subtitle.
+            cat:SetPoint("BOTTOMRIGHT", floor, "TOPRIGHT", 0, -22)
+            dance = cat:CreateAnimationGroup()
+            dance:SetLooping("REPEAT")
+            local flip = dance:CreateAnimation("FlipBook")
+            flip:SetDuration(5)
+            flip:SetFlipBookRows(8)
+            flip:SetFlipBookColumns(16)
+            flip:SetFlipBookFrames(125)
+        end
+        cat:Show()
+        dance:Play()
+    end
+
+    local button = CreateFrame("Button", nil, panel)
+    button:SetAllPoints(title)
+    button:SetScript("OnClick", function()
+        local now = GetTime()
+        clicks = now - last <= CAT_PAUSE and clicks + 1 or 1
+        last = now
+        if clicks == CAT_CLICKS then
+            clicks = 0
+            Toggle()
+        end
+    end)
+    button:SetScript("OnShow", function()
+        local name = UnitName("player")
+        if name and name:sub(1, #CAT_NAME) == CAT_NAME and not (cat and cat:IsShown()) then Toggle() end
+    end)
+    button:SetScript("OnHide", function()
+        clicks = 0
+        if cat and cat:IsShown() then Toggle() end
+    end)
+end
+
 function ns.CreateOptions()
     panel = CreateFrame("Frame", "OverpowerAlertOptionsPanel")
     panel.name = L.ADDON_TITLE
@@ -68,6 +125,8 @@ function ns.CreateOptions()
     local divider = panel:CreateTexture(nil, "ARTWORK")
     divider:SetColorTexture(1, 1, 1, 0.15)
     divider:SetHeight(1)
+
+    AddCat(title, divider)
 
     -- Where the tabs show their views.
     local area = CreateFrame("Frame", nil, panel)

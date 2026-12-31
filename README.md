@@ -94,7 +94,7 @@ Inside a card, a feature's own settings show only while it's turned on (the on-s
     - It follows target changes, and nameplates appearing or disappearing. Enemy nameplates need to be turned on in the game.
     - Overpower's icon goes on the mob that dodged, even if that isn't your target (for example Rend on another mob), and stays there if you change target, because Overpower only works on that mob. If that mob has no nameplate, the icon shows at its own position (or hides, with On the nameplate).
     - For Revenge it's your *target's* nameplate, which may not be the enemy you blocked; the game doesn't tell addons who attacked you.
-  - For the choices that use the icon's own position, **Unlock Icon** and **Reset Position** (see Moving below). **Preview** shows the icon.
+  - For the choices that use the icon's own position, **Unlock Icon** and **Reset Position** (see Moving below). **Preview** shows the icon. For an icon that only shows on a nameplate, with no enemy nameplate to put it on, the preview shows it on the screen instead and says so.
 - **Text** (off by default): show or hide "OVERPOWER!" or "REVENGE!", and set its size. Type your own text in the **Text** box to show instead (up to 40 letters; press Enter to preview it). Leave it empty for the default. **Unlock Text**, **Reset Position** and **Preview** are beside the size.
 - **Action bars** (off by default): glows the ability's buttons on your action bars while its opening is up, in any stance, with a glow style of your choice. It stops when you use the ability, or while it's on cooldown.
   - Works with Blizzard's bars, EllesmereUI Action Bars, and bar addons built on LibActionButton, such as Bartender4 and ElvUI. Buttons that cast the spell through a macro glow too.

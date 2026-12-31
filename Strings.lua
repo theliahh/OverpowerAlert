@@ -405,6 +405,9 @@ L.MOVE_BOTH_NOTE = "Also shows on the nameplate. This moves only the icon here."
 L.MOVE_BOTH_NOTE_SHORT = "+ nameplate"
 L.MOVE_PLATE_NOTE = "Set to show only on the nameplate, so this spot isn't used."
 L.MOVE_GROUP_NOTE = "Icons that use a nameplate can show there instead of, or as well as, in this group."
+L.GROUP_NOTHING = "The icon group is empty: no alert that's on shows its icon there."
+-- Under a previewed icon that only shows on a nameplate, when there isn't one.
+L.PREVIEW_NO_PLATE = "Only for the preview: no enemy nameplate to show it on"
 L.MOVE_GROUP_HINT = "Icons: drag to move, right-click to lock"
 L.MOVE_ICON_HINT = "%s icon: drag to move, right-click to lock" -- %s: ability name
 

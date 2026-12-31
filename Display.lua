@@ -112,6 +112,10 @@ local function UpdateOneCountdown(el)
             -- No opening: a preview counts down from when it showed; a real
             -- alert whose opening just ended stays at 0.
             remaining = 0
+            if el.held and not el.isPreview then
+                -- A preview held up past the opening it started in.
+                el.isPreview, el.shownAt = true, GetTime()
+            end
             if el.isPreview then
                 local duration, t = ns.Duration(el.abilityKey), GetTime() - el.shownAt
                 remaining = duration - (el.held and t % duration or t)
@@ -131,6 +135,16 @@ local function UpdateCountdown(el)
         copy.countdown:SetShown(fs:IsShown())
         if fs:IsShown() then copy.countdown:SetText(fs:GetText()) end
     end
+end
+
+-- Ends a drag and saves where it got to. Locking does this too, as what's
+-- locked in mid-drag may never hear the mouse being let go.
+local function FinishDrag(el)
+    if not el.dragging then return end
+    el.dragging = false
+    el.frame:StopMovingOrSizing()
+    local point, _, relPoint, x, y = el.frame:GetPoint(1)
+    ns.Config(el.abilityKey)[el.kind .. "Pos"] = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
 end
 
 local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
@@ -161,6 +175,13 @@ local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
     hint:SetPoint("TOP", f, "BOTTOM", 0, -8)
     hint:Hide()
     el.hint = hint
+    -- Behind a preview's note, which lies over the options window's own text.
+    local hintBg = f:CreateTexture(nil, "ARTWORK")
+    hintBg:SetPoint("TOPLEFT", hint, -6, 5)
+    hintBg:SetPoint("BOTTOMRIGHT", hint, 6, -5)
+    hintBg:SetColorTexture(0.06, 0.06, 0.06, 0.97)
+    hintBg:Hide()
+    el.hintBg = hintBg
 
     el.fade = f:CreateAnimationGroup()
     local alpha = el.fade:CreateAnimation("Alpha")
@@ -173,6 +194,7 @@ local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
     end)
     -- A preview's raised strata ends with it (see ShowElement).
     f:HookScript("OnHide", function()
+        el.raised = false
         if not el.unlocked then f:SetFrameStrata("HIGH") end
     end)
 
@@ -190,13 +212,11 @@ local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
     f:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" and not ns.arranging then ns.SetUnlocked(ability.key, kind, false) end
     end)
-    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    f:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relPoint, x, y = self:GetPoint(1)
-        ns.Config(ability.key)[kind .. "Pos"] =
-            { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
+    f:SetScript("OnDragStart", function(self)
+        el.dragging = true
+        self:StartMoving()
     end)
+    f:SetScript("OnDragStop", function() FinishDrag(el) end)
     -- Setting mouse scripts turns the mouse on; keep alerts click-through
     -- (camera turning, clicking the world) until unlocked to move.
     f:EnableMouse(false)
@@ -212,6 +232,7 @@ end
 -- ns.EndAlertPreviews; a real alert taking the frame over ends that too.
 local function ShowElement(el, raise, hold)
     if not el or el.unlocked then return end
+    el.raised = raise and true or false
     el.held = (raise and hold) and true or false
     el.fade:Stop()
     el.fading = false
@@ -423,9 +444,31 @@ local function WithNote(hint, note)
     return note and hint .. "\n|cffffab33" .. note .. "|r" or hint
 end
 
+-- Whether the ability's icon can come up in the group: one that's only on the
+-- nameplate never does.
+local function ShowsInGroup(abilityKey)
+    local cfg = ns.Config(abilityKey)
+    return cfg.enabled and cfg.showIcon and ns.GetIconPlace(abilityKey) ~= "plate" or false
+end
+
+local function FinishGroupDrag()
+    if not group.dragging then return end
+    group.dragging = false
+    group.anchor:StopMovingOrSizing()
+    local point, _, relPoint, x, y = group.anchor:GetPoint(1)
+    ns.General().groupPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
+end
+
+-- Unlocking does nothing while no icon can come up in the group.
 local function SetGroupUnlocked(value)
     value = value and true or false
     if group.unlocked == value then return end
+    if value then
+        local any = false
+        for _, ability in ipairs(ns.ABILITIES) do any = any or ShowsInGroup(ability.key) end
+        if not any then return end
+    end
+    FinishGroupDrag()
     group.unlocked = value
     local usesPlate = false
     for _, ability in ipairs(ns.ABILITIES) do
@@ -437,11 +480,9 @@ local function SetGroupUnlocked(value)
     group.handle:SetShown(value)
     for _, ability in ipairs(ns.ABILITIES) do
         local el = Element(ability.key, "icon")
-        local cfg = ns.Config(ability.key)
         -- Show every icon that can come up in the group, so the layout can be
-        -- seen (one that's only on the nameplate never does). They
-        -- stay click-through: the handle underneath takes the drag.
-        local show = value and cfg.enabled and cfg.showIcon and ns.GetIconPlace(ability.key) ~= "plate"
+        -- seen. They stay click-through: the handle underneath takes the drag.
+        local show = value and ShowsInGroup(ability.key)
         if el and (show or el.unlocked) then
             el.unlocked = show and true or false
             el.fade:Stop()
@@ -483,12 +524,11 @@ local function CreateGroup()
     handle:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" and not ns.arranging then SetGroupUnlocked(false) end
     end)
-    handle:SetScript("OnDragStart", function() anchor:StartMoving() end)
-    handle:SetScript("OnDragStop", function()
-        anchor:StopMovingOrSizing()
-        local point, _, relPoint, x, y = anchor:GetPoint(1)
-        ns.General().groupPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
+    handle:SetScript("OnDragStart", function()
+        group.dragging = true
+        anchor:StartMoving()
     end)
+    handle:SetScript("OnDragStop", FinishGroupDrag)
 
     ApplyGroupPosition()
     ns.LayoutGroup()
@@ -543,22 +583,29 @@ local function PlaceIcon(el)
     local side = OPPOSITE[cfg.nameplateSide] and cfg.nameplateSide or "TOP"
     local x, y = tonumber(cfg.nameplateX) or 0, tonumber(cfg.nameplateY) or 0
     local both = cfg.iconOnNameplate and cfg.nameplateBoth and not el.unlocked
-    local mode
+    local mode, standIn
     if both then
         mode = "fixed"
     elseif plate then
         mode = "plate"
     elseif cfg.iconOnNameplate and not el.unlocked and not cfg.nameplateFallback then
-        mode = "hidden"
+        -- A preview shows all the same, at the fixed position, and says why.
+        standIn = el.raised
+        mode = standIn and "fixed" or "hidden"
     else
         mode = "fixed"
     end
     -- At its fixed position, it may be one of the grouped icons instead.
     local grouped = mode == "fixed" and Grouped()
     -- Only move the frame when something changed.
-    local key = (grouped and "group" or mode) .. (both and "+" or "") .. tostring(plate) .. side .. x .. "," .. y
+    local key = (grouped and "group" or mode) .. (both and "+" or "") .. (standIn and "?" or "") .. tostring(plate) .. side .. x .. "," .. y
     if key == el.placedKey then return end
     el.placedKey = key
+    if not el.unlocked then -- unlocked, it says how to move it
+        if standIn then el.hint:SetText("|cffffab33" .. L.PREVIEW_NO_PLATE .. "|r") end
+        el.hint:SetShown(standIn and true or false)
+        el.hintBg:SetShown(standIn and true or false)
+    end
 
     local copy = el.plateCopy
     if both and plate then
@@ -580,6 +627,19 @@ local function PlaceIcon(el)
     end
     el.body:SetShown(mode ~= "hidden")
     ns.LayoutGroup() -- it joined or left the group
+end
+
+-- The text under an unlocked text or icon. Arranging, everything's up at once:
+-- just the name, so they don't overlap, and none under a text that says it
+-- already.
+local function ShowMoveHint(el)
+    el.hintBg:Hide()
+    local isText = el.kind == "text"
+    local hint = isText and L.MOVE_TEXT_HINT or L.MOVE_ICON_HINT
+    if ns.arranging then hint = "%s" end
+    hint = hint:format(ns.ABILITY_BY_KEY[el.abilityKey].name)
+    el.hint:SetText(isText and hint or WithNote(hint, PlaceNote(el.abilityKey)))
+    el.hint:SetShown(el.unlocked and not (ns.arranging and isText and ns.Config(el.abilityKey).customText == ""))
 end
 
 -- "Where it shows" (the options window): one of five choices over the four
@@ -614,8 +674,21 @@ function ns.SetIconPlace(abilityKey, place)
     elseif place == "plate" then
         cfg.iconOnNameplate, cfg.nameplateBoth, cfg.nameplateFallback = true, false, false
     end
-    -- An icon that's up moves (or goes) now.
     local el = Element(abilityKey, "icon")
+    if group.unlocked then
+        -- It may have joined or left the group: show it afresh.
+        SetGroupUnlocked(false)
+        SetGroupUnlocked(true)
+    elseif el and el.unlocked then
+        -- With no spot of its own there's nothing to move, and the button to
+        -- lock it goes. Otherwise what's said under it may have changed.
+        if place == "plate" or place == "none" then
+            ns.SetUnlocked(abilityKey, "icon", false)
+        else
+            ShowMoveHint(el)
+        end
+    end
+    -- An icon that's up moves (or goes) now.
     if not el or el.unlocked or not el.frame:IsShown() then return end
     if cfg.showIcon then
         el.placedKey = nil
@@ -930,6 +1003,7 @@ function ns.SetUnlocked(abilityKey, kind, value)
     end
     local el = Element(abilityKey, kind)
     if not el then return end
+    FinishDrag(el)
     el.unlocked = value and true or false
     el.held = false
     if el.watching then SetWatching(el, false) end -- moving it shows it in full
@@ -940,14 +1014,7 @@ function ns.SetUnlocked(abilityKey, kind, value)
     -- clicked, which would catch the drag. Sit above it while unlocked.
     el.frame:SetFrameStrata(el.unlocked and "FULLSCREEN_DIALOG" or "HIGH")
     el.bg:SetShown(el.unlocked)
-    -- Arranging, everything's up at once: just the name, so they don't
-    -- overlap, and none under a text that says it already.
-    local isText = kind == "text"
-    local hint = isText and L.MOVE_TEXT_HINT or L.MOVE_ICON_HINT
-    if ns.arranging then hint = "%s" end
-    hint = hint:format(ns.ABILITY_BY_KEY[abilityKey].name)
-    el.hint:SetText(isText and hint or WithNote(hint, PlaceNote(abilityKey)))
-    el.hint:SetShown(el.unlocked and not (ns.arranging and isText and ns.Config(abilityKey).customText == ""))
+    ShowMoveHint(el)
     el.frame:SetAlpha(1)
     el.frame:SetShown(el.unlocked)
     if el.unlocked and el.onShow then el.onShow() end

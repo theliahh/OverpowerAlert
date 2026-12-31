@@ -891,6 +891,9 @@ end
 local function Reapply(refresh)
     local name = ResolveName()
     local profile = db.profiles[name]
+    -- While the old profile is still the one in use: what's unlocked, dragged
+    -- or half-typed belongs to it.
+    if profile ~= active and ns.BeforeProfileChange then ns.BeforeProfileChange() end
     activeName = name
     if profile == active then
         if refresh and ns.RefreshOptions then ns.RefreshOptions() end
@@ -1033,8 +1036,7 @@ end
 
 -- Puts the active profile back to default settings.
 function ns.ResetProfile()
-    db.profiles[activeName] = NormalizeProfile({})
-    active = nil -- so Reapply applies it
+    db.profiles[activeName] = NormalizeProfile({}) -- a new table, so Reapply applies it
     Reapply()
     return true
 end
@@ -2310,6 +2312,7 @@ SlashCmdList.OVERPOWERALERT = function(msg)
     elseif cmd == "unlock" or cmd == "move" then
         ns.SetUnlocked(abilityKey, nil, true)
     elseif cmd == "lock" then
+        if not abilityKey and ns.StopArranging then ns.StopArranging() end
         ns.SetUnlocked(abilityKey, nil, false)
     elseif cmd == "probe" then -- TEMPORARY, see the probe below
         ns.ToggleProbe()

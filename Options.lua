@@ -70,12 +70,17 @@ function ns.CreateOptions()
     local views = { general = UI.BuildGeneral(area), profiles = UI.BuildProfiles(area) }
     local tabs, selected = {}, "alerts"
 
+    local function HideViews()
+        alerts.Hide()
+        for _, view in pairs(views) do view:Hide() end
+    end
+
     local function SelectTab(key)
+        UI.CloseDialog()
         if key ~= selected then ns.EndPreviews() end
         selected = key
         for k, tab in pairs(tabs) do tab:SetSelected(k == key) end
-        alerts.Hide()
-        for _, view in pairs(views) do view:Hide() end
+        HideViews()
         if key == "alerts" then alerts.ShowList() else views[key].Open() end
     end
 
@@ -103,7 +108,10 @@ function ns.CreateOptions()
         if key then alerts.ShowPage(key) end
     end)
 
-    panel:SetScript("OnHide", ns.EndPreviews)
+    panel:SetScript("OnHide", function()
+        ns.EndPreviews()
+        UI.CloseDialog()
+    end)
 
     -- Whether the window is on screen. Until the game's settings window first
     -- shows it, the panel has no parent and counts as visible.
@@ -115,6 +123,18 @@ function ns.CreateOptions()
         SelectTab("alerts")
         if key then alerts.ShowPage(key) end
         return true
+    end
+
+    -- Another profile is about to be used (picked, or a talent set swap), but
+    -- isn't yet. Lock everything under the layout it was unlocked in, and hide
+    -- the view, which saves a half-typed number where it belongs
+    -- (ns.RefreshOptions shows it again). An open dialog was about the old one.
+    function ns.BeforeProfileChange()
+        ns.StopArranging()
+        ns.SetUnlocked(nil, nil, false)
+        ns.LockAllExtras()
+        UI.CloseDialog()
+        HideViews()
     end
 
     -- Every setting changed at once (a profile or talent set swap): reload

@@ -444,7 +444,9 @@ function UI.UnlockButton(parent, abilityKey, kind, unlockText, lockText)
     local b = UI.Button(parent, unlockText, 120)
     local key = abilityKey ~= "general" and abilityKey or nil
     b:SetScript("OnClick", function()
-        ns.SetUnlocked(key, kind, not ns.IsUnlocked(key, kind))
+        local unlock = not ns.IsUnlocked(key, kind)
+        ns.SetUnlocked(key, kind, unlock)
+        if unlock and not ns.IsUnlocked(key, kind) then ns.Print(L.GROUP_NOTHING) end
     end)
     unlockButtons[abilityKey .. "/" .. kind] = { button = b, unlockText = unlockText, lockText = lockText }
     UI.OnLoad(b, function() b:SetText(ns.IsUnlocked(key, kind) and lockText or unlockText) end)

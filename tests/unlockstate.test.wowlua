@@ -1,0 +1,243 @@
+-- What's unlocked, dragged, previewed or half-typed when something else
+-- changes: the profile, "Where it shows", combat, or the window closing.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+local function Bar() return _G["OverpowerAlertArrangeFrame"] end
+local function Dialog() return _G["OverpowerAlertProfileDialog"] end
+local function Frame(name) return _G["OverpowerAlert" .. name .. "Frame"] end
+
+@afterEach
+local function reset()
+    ns.StopArranging()
+    ns.EndPreviews()
+    ns.SetUnlocked(nil, nil, false)
+    ns.LockAllExtras()
+    SettingsPanel:Hide()
+    mock.player:leaveCombat()
+    ns.SetProfile("Default")
+    for _, name in ipairs(ns.ProfileNames()) do if name ~= "Default" then ns.DeleteProfile(name) end end
+    ns.SetIconLayout("separate")
+    ns.ResetProfile()
+end
+
+local function FindAll(kind, match, root, out)
+    out = out or {}
+    for _, child in ipairs({ (root or Panel()):GetChildren() }) do
+        if child:GetObjectType() == kind and child:IsVisible() and match(child) then out[#out + 1] = child end
+        FindAll(kind, match, child, out)
+    end
+    return out
+end
+local function Button(text) return FindAll("Button", function(b) return b:GetText() == text end)[1] end
+local function Card(title) return FindAll("Button", function(b) return b.title and b.title:GetText() == title end)[1] end
+
+-- The text showing right under a frame's own regions, or nil.
+local function Hint(frame)
+    for _, r in ipairs({ frame:GetRegions() }) do
+        if r:GetObjectType() == "FontString" and r:IsVisible() then return r:GetText() end
+    end
+end
+
+local function GroupHandle()
+    local handle = _G["OverpowerAlertIconGroupFrame"]:GetChildren()
+    return handle
+end
+
+@test("switching from separate to grouped icons locks an unlocked icon")
+local function separateToGrouped()
+    ns.NewProfile("Grouped")
+    ns.SetIconLayout("group")
+    ns.SetProfile("Default")
+    ns.SetUnlocked("revenge", "icon", true)
+    ns.SetProfile("Grouped")
+    expect(Frame("RevengeIcon"):IsShown()).toBe(false)
+    expect(Frame("RevengeIcon"):IsMouseEnabled()).toBe(false)
+    ns.ShowIcon("revenge") -- its alert works
+    expect(Frame("RevengeIcon"):IsShown()).toBe(true)
+end
+
+@test("so does arranging")
+local function arrangingToGrouped()
+    ns.NewProfile("Grouped")
+    ns.SetIconLayout("group")
+    ns.SetProfile("Default")
+    ns.StartArranging()
+    ns.SetProfile("Grouped")
+    expect(Bar():IsShown()).toBe(false)
+    expect(Frame("RevengeIcon"):IsShown()).toBe(false)
+    expect(Frame("Victory RushIcon"):IsShown()).toBe(false)
+end
+
+@test("switching or resetting from grouped to separate icons locks the group")
+local function groupedToSeparate()
+    ns.NewProfile("Grouped")
+    ns.SetIconLayout("group")
+    ns.SetUnlocked(nil, "icon", true)
+    expect(GroupHandle():IsShown()).toBe(true)
+    ns.SetProfile("Default")
+    expect(GroupHandle():IsShown()).toBe(false)
+    ns.SetProfile("Grouped")
+    ns.SetUnlocked(nil, "icon", true)
+    ns.ResetProfile()
+    expect(ns.General().iconLayout).toBe("separate")
+    expect(GroupHandle():IsShown()).toBe(false)
+    expect(Frame("RevengeIcon"):IsShown()).toBe(false)
+end
+
+@test("a half-typed number stays with the profile it was typed in")
+local function halfTyped()
+    ns.NewProfile("Other")
+    ns.Config("overpower").nameplateX = 77
+    ns.SetProfile("Default")
+    ns.OpenOptions("overpower")
+    mock.click(Card(L.CARD_WHERE))
+    local box = FindAll("EditBox", function() return true end)[1]
+    box:SetFocus()
+    box:SetText("33")
+    ns.SetProfile("Other")
+    expect(ns.Config("overpower").nameplateX).toBe(77)
+    expect(box:GetText()).toBe("77")
+    expect(box:IsVisible()).toBe(true)
+    ns.SetProfile("Default")
+    expect(ns.Config("overpower").nameplateX).toBe(33)
+end
+
+@test("a profile dialog closes with the window, on another tab, and when the profile changes")
+local function dialogCloses()
+    local function Open()
+        ns.OpenOptions()
+        mock.click(Button(L.PROFILES))
+        mock.click(Button(L.PROFILE_RESET))
+        expect(Dialog():IsShown()).toBe(true)
+    end
+    Open()
+    SettingsPanel:Hide()
+    expect(Dialog():IsShown()).toBe(false)
+    Open()
+    mock.click(Button(L.GENERAL))
+    expect(Dialog():IsShown()).toBe(false)
+    ns.NewProfile("Other")
+    Open()
+    ns.SetProfile("Default")
+    expect(Dialog():IsShown()).toBe(false)
+end
+
+@test("an unlocked icon locks when it no longer has a spot, and says what changed otherwise")
+local function placeWhileUnlocked()
+    ns.OpenOptions("overpower")
+    mock.click(Card(L.CARD_WHERE))
+    ns.SetIconPlace("overpower", "fallback")
+    for _, place in ipairs({ "plate", "none" }) do
+        ns.SetIconPlace("overpower", "fallback")
+        ns.SetUnlocked("overpower", "icon", true)
+        ns.SetIconPlace("overpower", place)
+        expect(ns.IsUnlocked("overpower", "icon")).toBe(false)
+        expect(Frame("OverpowerIcon"):IsShown()).toBe(false)
+    end
+    ns.SetIconPlace("overpower", "fallback")
+    ns.SetUnlocked("overpower", "icon", true)
+    ns.SetIconPlace("overpower", "spot")
+    expect(ns.IsUnlocked("overpower", "icon")).toBe(true)
+    expect(Hint(Frame("OverpowerIcon"))).toBe(L.MOVE_ICON_HINT:format(L.OVERPOWER))
+end
+
+@test("the unlocked group follows icons joining and leaving it")
+local function placeWhileGroupUnlocked()
+    ns.SetIconLayout("group")
+    ns.SetUnlocked(nil, "icon", true)
+    ns.SetIconPlace("revenge", "plate")
+    expect(Frame("RevengeIcon"):IsShown()).toBe(false)
+    expect(ns.IsUnlocked("general", "icon")).toBe(true)
+    ns.SetIconPlace("revenge", "spot")
+    expect(Frame("RevengeIcon"):IsShown()).toBe(true)
+end
+
+@test("a group no icon shows in can't be unlocked")
+local function emptyGroup()
+    ns.SetIconLayout("group")
+    for _, ability in ipairs(ns.ABILITIES) do ns.SetIconPlace(ability.key, "plate") end
+    ns.OpenOptions()
+    mock.click(Button(L.GENERAL))
+    mock.click(Button(L.UNLOCK_GROUP))
+    expect(GroupHandle():IsShown()).toBe(false)
+    expect(Button(L.UNLOCK_GROUP) ~= nil).toBe(true)
+end
+
+@test("combat in mid-drag saves where a reminder got to")
+local function combatDrag()
+    ns.BattleShoutConfig().enabled = true
+    ns.WeaponEnhancementConfig().enabled = true
+    ns.StartArranging()
+    local shout, weapon = Frame("BattleShout"), _G["OverpowerAlertWeaponEnhancementButton"]
+    for _, f in ipairs({ shout, weapon }) do f:GetScript("OnDragStart")(f, "LeftButton") end
+    mock.player:enterCombat()
+    expect(ns.BattleShoutConfig().iconPos ~= nil).toBe(true)
+    expect(ns.WeaponEnhancementConfig().iconPos ~= nil).toBe(true)
+    -- Letting go afterwards touches nothing.
+    local pos = ns.WeaponEnhancementConfig().iconPos
+    for _, f in ipairs({ shout, weapon }) do f:GetScript("OnDragStop")(f) end
+    expect(ns.WeaponEnhancementConfig().iconPos == pos).toBe(true)
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("/opa lock ends arranging; locking one ability doesn't")
+local function slashLock()
+    ns.StartArranging()
+    mock.slash("/opa lock revenge")
+    expect(Bar():IsShown()).toBe(true)
+    mock.slash("/opa lock")
+    expect(Bar():IsShown()).toBe(false)
+    expect(ns.arranging).toBe(false)
+end
+
+@test("previewing a nameplate-only icon with no nameplate shows it, and says why")
+local function previewNoPlate()
+    ns.SetIconPlace("overpower", "plate")
+    local f = Frame("OverpowerIcon")
+    ns.OpenOptions("overpower")
+    mock.click(Card(L.CARD_WHERE))
+    mock.click(Button(L.PREVIEW))
+    mock.nextFrame()
+    expect((Hint(f) or ""):find(L.PREVIEW_NO_PLATE, 1, true) ~= nil).toBe(true)
+    -- A real alert takes it over: hidden, as set.
+    ns.ShowIcon("overpower")
+    mock.nextFrame()
+    expect(Hint(f)).toBe(nil)
+    -- One with a spot of its own has nothing to explain.
+    ns.SetIconPlace("overpower", "spot")
+    mock.click(Button(L.PREVIEW))
+    mock.nextFrame()
+    expect(Hint(f)).toBe(nil)
+end
+
+@test("a preview begun during an opening counts down again once it's over")
+local function countdownLoops()
+    local real, left = ns.GetRemaining, 2
+    ns.GetRemaining = function(key)
+        if key == "revenge" then return left end
+        return real(key)
+    end
+    ns.Config("revenge").showCountdown = true
+    ns.SetIconPlace("revenge", "spot")
+    ns.ShowIcon("revenge", true, true)
+    mock.nextFrame()
+    left = nil
+    mock.nextFrame(); mock.nextFrame()
+    local shown
+    local function Walk(f)
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r:GetObjectType() == "FontString" and r:IsVisible() then shown = tonumber(r:GetText()) or shown end
+        end
+        for _, c in ipairs({ f:GetChildren() }) do Walk(c) end
+    end
+    Walk(Frame("RevengeIcon"))
+    ns.GetRemaining = real
+    expect(shown ~= nil and shown > 0).toBe(true)
+end

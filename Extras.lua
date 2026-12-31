@@ -255,6 +255,16 @@ end
 -- defaultX/Y (offset from the screen centre), config (returns its settings),
 -- template (a secure template makes it a protected button), timer (true:
 -- it can show a countdown).
+-- Ends a drag and saves where it got to. Locking does this too: combat locks
+-- in mid-drag, and a protected button can't be stopped once it has started.
+local function FinishDrag(icon)
+    if not icon.dragging then return end
+    icon.dragging = false
+    icon.frame:StopMovingOrSizing()
+    local point, _, relPoint, x, y = icon.frame:GetPoint(1)
+    icon.config().iconPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
+end
+
 local function CreateIcon(opts)
     local protected = opts.template ~= nil
     local f = CreateFrame(protected and "Button" or "Frame", opts.name, UIParent, opts.template)
@@ -315,14 +325,11 @@ local function CreateIcon(opts)
     end
 
     f:SetScript("OnDragStart", function(self)
-        if icon.unlocked and not (icon.protected and InCombatLockdown()) then self:StartMoving() end
+        if not icon.unlocked or icon.protected and InCombatLockdown() then return end
+        icon.dragging = true
+        self:StartMoving()
     end)
-    f:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        if not icon.unlocked then return end
-        local point, _, relPoint, x, y = self:GetPoint(1)
-        icon.config().iconPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
-    end)
+    f:SetScript("OnDragStop", function() FinishDrag(icon) end)
     f:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" and icon.unlocked and not ns.arranging then ns.SetExtrasUnlocked(icon.key, false) end
         if button == "MiddleButton" then Dismiss(icon) end
@@ -752,6 +759,14 @@ local function Notify(key, value)
     if ns.OnExtrasUnlockChanged then ns.OnExtrasUnlockChanged(key, value) end
 end
 
+local function FinishGroupDrag()
+    if not group.dragging then return end
+    group.dragging = false
+    group.anchor:StopMovingOrSizing()
+    local point, _, relPoint, x, y = group.anchor:GetPoint(1)
+    ns.ExtrasConfig().groupPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
+end
+
 local function SetGroupUnlocked(value)
     value = value and true or false
     if group.unlocked == value then return end
@@ -760,6 +775,7 @@ local function SetGroupUnlocked(value)
         ns.Print(L.EXTRAS_GROUP_COMBAT_LOCKED)
         return
     end
+    FinishGroupDrag()
     group.unlocked = value
     group.hint:SetText(ns.arranging and L.REMINDERS or L.MOVE_EXTRAS_GROUP_HINT)
     group.handle:SetShown(value)
@@ -794,6 +810,7 @@ local function SetIconUnlocked(icon, value)
         ns.Print(L.EXTRAS_COMBAT_LOCKED)
         return
     end
+    FinishDrag(icon)
     icon.unlocked = value
     icon.previewUntil, icon.raised = 0, false
     local f = icon.frame
@@ -888,13 +905,11 @@ local function CreateGroup()
         if button == "RightButton" and not ns.arranging then SetGroupUnlocked(false) end
     end)
     handle:SetScript("OnDragStart", function()
-        if not InCombatLockdown() then anchor:StartMoving() end
+        if InCombatLockdown() then return end
+        group.dragging = true
+        anchor:StartMoving()
     end)
-    handle:SetScript("OnDragStop", function()
-        anchor:StopMovingOrSizing()
-        local point, _, relPoint, x, y = anchor:GetPoint(1)
-        ns.ExtrasConfig().groupPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
-    end)
+    handle:SetScript("OnDragStop", FinishGroupDrag)
     ApplyGroupPosition()
 end
 

@@ -370,17 +370,18 @@ local function BuildAbilityPage(area, ability, back)
                 swatch:SetShown(tint)
                 swatchLabel:SetShown(tint)
             end
-            local function SetColour(r, g, b)
+            local function SetColour(c, r, g, b)
                 -- A new table each time, never the saved one changed in place.
-                cfg().rageColor = { r = r, g = g, b = b }
+                c.rageColor = { r = r, g = g, b = b }
                 swatch:SetColorRGB(r, g, b)
             end
             swatch:SetScript("OnClick", function()
-                local old = cfg().rageColor
+                local c = cfg() -- the profile it was opened in, if that changes
+                local old = c.rageColor
                 ColorPickerFrame:SetupColorPickerAndShow({
                     r = old.r, g = old.g, b = old.b, hasOpacity = false,
-                    swatchFunc = function() SetColour(ColorPickerFrame:GetColorRGB()) end,
-                    cancelFunc = function() SetColour(old.r, old.g, old.b) end,
+                    swatchFunc = function() SetColour(c, ColorPickerFrame:GetColorRGB()) end,
+                    cancelFunc = function() SetColour(c, old.r, old.g, old.b) end,
                 })
             end)
             local look = UI.Dropdown(row, 160,

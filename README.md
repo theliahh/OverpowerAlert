@@ -108,6 +108,8 @@ Inside a card, a feature's own settings show only while it's turned on (the on-s
 
 **Moving the text or icon:** click **Unlock Text** or **Unlock Icon**, drag the highlighted box where you want it, then right-click it to lock. For an icon that falls back from the nameplate, this sets the position it falls back to. **Reset Position** puts it back in the default spot, and **Preview** shows it as it will appear, in front of the options window. A preview stays up until you close the window or open another tab, alert page or card.
 
+**Moving everything at once:** **Arrange alerts**, under the list, hides the options window and shows every icon, text and reminder that's turned on. Drag each one into place and click **Done** to go back to the list; Escape also finishes, without opening it. Positions save as you drag. Grouped icons move as a group. An icon that also uses the nameplate is marked, and the box says what its spot is for: for Overpower by default, only for when there's no nameplate. Icons set to show only on a nameplate aren't included; move those with their offsets on the Where card. It isn't available in combat, and stops if combat starts.
+
 #### Reminders
 
 Battle Shout and Weapon Enhancement are reminders that aren't procs. Both are off by default, ignore "only show alerts in combat", and are saved in your profile. Each page has its icon size, **Unlock Icon** (drag, then right-click to lock), **Reset Position** and **Preview**. The icons sit under the game's windows, such as the quest log and bags.

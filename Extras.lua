@@ -291,9 +291,8 @@ local function CreateIcon(opts)
 
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", f, "BOTTOM", 0, -8)
-    hint:SetText(L.MOVE_ICON_HINT:format(opts.label))
     hint:Hide()
-    icon.hint = hint
+    icon.hint, icon.label, icon.shortLabel = hint, opts.label, opts.shortLabel
 
     if opts.timer then
         -- On a layer of its own so it sits above any glow.
@@ -325,7 +324,7 @@ local function CreateIcon(opts)
         icon.config().iconPos = { point, relPoint, math.floor(x + 0.5), math.floor(y + 0.5) }
     end)
     f:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" and icon.unlocked then ns.SetExtrasUnlocked(icon.key, false) end
+        if button == "RightButton" and icon.unlocked and not ns.arranging then ns.SetExtrasUnlocked(icon.key, false) end
         if button == "MiddleButton" then Dismiss(icon) end
     end)
     if not protected then
@@ -693,6 +692,7 @@ end
 local function SetupWeaponEnhancement()
     local icon = CreateIcon({
         key = "weaponEnhancement", name = "OverpowerAlertWeaponEnhancementButton", label = L.WEAPON_ENHANCEMENT,
+        shortLabel = L.ARRANGE_WEAPON,
         defaultX = 0, defaultY = -150, config = ns.WeaponEnhancementConfig,
         template = "SecureActionButtonTemplate",
     })
@@ -761,6 +761,7 @@ local function SetGroupUnlocked(value)
         return
     end
     group.unlocked = value
+    group.hint:SetText(ns.arranging and L.REMINDERS or L.MOVE_EXTRAS_GROUP_HINT)
     group.handle:SetShown(value)
     for _, icon in ipairs(ORDER) do
         -- Show every reminder that's on, so the layout can be seen. They're
@@ -801,6 +802,7 @@ local function SetIconUnlocked(icon, value)
     -- while unlocked.
     f:SetFrameStrata(value and "FULLSCREEN_DIALOG" or STRATA)
     icon.bg:SetShown(value)
+    icon.hint:SetText(ns.arranging and icon.shortLabel or L.MOVE_ICON_HINT:format(icon.label))
     icon.hint:SetShown(value)
     if icon.onUnlock then icon.onUnlock(value) end
     ShowTimeLeft(icon)
@@ -880,10 +882,10 @@ local function CreateGroup()
     bg:SetColorTexture(0, 0.5, 1, 0.35)
     local hint = handle:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", handle, "BOTTOM", 0, -4)
-    hint:SetText(L.MOVE_EXTRAS_GROUP_HINT)
+    group.hint = hint
 
     handle:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then SetGroupUnlocked(false) end
+        if button == "RightButton" and not ns.arranging then SetGroupUnlocked(false) end
     end)
     handle:SetScript("OnDragStart", function()
         if not InCombatLockdown() then anchor:StartMoving() end
@@ -984,6 +986,7 @@ function ns.InitExtras()
     CreateGroup()
     CreateIcon({
         key = "battleShout", name = "OverpowerAlertBattleShoutFrame", label = L.BATTLE_SHOUT,
+        shortLabel = L.ARRANGE_SHOUT,
         defaultX = -60, defaultY = -150, config = ns.BattleShoutConfig, timer = true,
     })
     local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(BATTLE_SHOUT_RANKS[#BATTLE_SHOUT_RANKS])

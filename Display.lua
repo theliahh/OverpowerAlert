@@ -159,7 +159,6 @@ local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
 
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", f, "BOTTOM", 0, -8)
-    hint:SetText((kind == "text" and L.MOVE_TEXT_HINT or L.MOVE_ICON_HINT):format(ability.name))
     hint:Hide()
     el.hint = hint
 
@@ -189,7 +188,7 @@ local function CreateElement(ability, kind, defaultX, defaultY, holdWhile)
     end)
 
     f:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then ns.SetUnlocked(ability.key, kind, false) end
+        if button == "RightButton" and not ns.arranging then ns.SetUnlocked(ability.key, kind, false) end
     end)
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self)
@@ -408,17 +407,41 @@ function ns.LayoutGroup()
     group.handle:SetPoint("TOPRIGHT", anchor, "CENTER", x2 + pad, y2 + pad)
 end
 
+-- What to say under an icon being moved when it also uses the nameplate, as
+-- the spot it's dragged to isn't (always) where it shows. Nil if it doesn't.
+local PLACE_NOTES = {
+    fallback = { L.MOVE_FALLBACK_NOTE, L.MOVE_FALLBACK_NOTE_SHORT },
+    both     = { L.MOVE_BOTH_NOTE, L.MOVE_BOTH_NOTE_SHORT },
+    plate    = { L.MOVE_PLATE_NOTE, L.MOVE_PLATE_NOTE },
+}
+local function PlaceNote(abilityKey)
+    local notes = PLACE_NOTES[ns.GetIconPlace(abilityKey)]
+    return notes and notes[ns.arranging and 2 or 1]
+end
+
+local function WithNote(hint, note)
+    return note and hint .. "\n|cffffab33" .. note .. "|r" or hint
+end
+
 local function SetGroupUnlocked(value)
     value = value and true or false
     if group.unlocked == value then return end
     group.unlocked = value
+    local usesPlate = false
+    for _, ability in ipairs(ns.ABILITIES) do
+        if ns.Config(ability.key).enabled and PlaceNote(ability.key) then usesPlate = true end
+    end
+    -- Arranging, its box says which icons use the nameplate.
+    group.hint:SetText(ns.arranging and L.ARRANGE_GROUP
+        or WithNote(L.MOVE_GROUP_HINT, usesPlate and L.MOVE_GROUP_NOTE or nil))
     group.handle:SetShown(value)
     for _, ability in ipairs(ns.ABILITIES) do
         local el = Element(ability.key, "icon")
         local cfg = ns.Config(ability.key)
-        -- Show every icon that can come up, so the layout can be seen. They
+        -- Show every icon that can come up in the group, so the layout can be
+        -- seen (one that's only on the nameplate never does). They
         -- stay click-through: the handle underneath takes the drag.
-        local show = value and cfg.enabled and cfg.showIcon
+        local show = value and cfg.enabled and cfg.showIcon and ns.GetIconPlace(ability.key) ~= "plate"
         if el and (show or el.unlocked) then
             el.unlocked = show and true or false
             el.fade:Stop()
@@ -455,10 +478,10 @@ local function CreateGroup()
     bg:SetColorTexture(0, 0.5, 1, 0.35)
     local hint = handle:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOP", handle, "BOTTOM", 0, -4)
-    hint:SetText(L.MOVE_GROUP_HINT)
+    group.hint = hint
 
     handle:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" then SetGroupUnlocked(false) end
+        if button == "RightButton" and not ns.arranging then SetGroupUnlocked(false) end
     end)
     handle:SetScript("OnDragStart", function() anchor:StartMoving() end)
     handle:SetScript("OnDragStop", function()
@@ -917,7 +940,14 @@ function ns.SetUnlocked(abilityKey, kind, value)
     -- clicked, which would catch the drag. Sit above it while unlocked.
     el.frame:SetFrameStrata(el.unlocked and "FULLSCREEN_DIALOG" or "HIGH")
     el.bg:SetShown(el.unlocked)
-    el.hint:SetShown(el.unlocked)
+    -- Arranging, everything's up at once: just the name, so they don't
+    -- overlap, and none under a text that says it already.
+    local isText = kind == "text"
+    local hint = isText and L.MOVE_TEXT_HINT or L.MOVE_ICON_HINT
+    if ns.arranging then hint = "%s" end
+    hint = hint:format(ns.ABILITY_BY_KEY[abilityKey].name)
+    el.hint:SetText(isText and hint or WithNote(hint, PlaceNote(abilityKey)))
+    el.hint:SetShown(el.unlocked and not (ns.arranging and isText and ns.Config(abilityKey).customText == ""))
     el.frame:SetAlpha(1)
     el.frame:SetShown(el.unlocked)
     if el.unlocked and el.onShow then el.onShow() end
@@ -955,6 +985,7 @@ end
 -- Every setting changed at once (a talent set swap): lock everything, then
 -- re-apply each position, size and the icon layout.
 function ns.ApplySettings()
+    if ns.StopArranging then ns.StopArranging() end
     ns.SetUnlocked(nil, nil, false)
     ApplyGroupPosition()
     for _, ability in ipairs(ns.ABILITIES) do

@@ -99,6 +99,23 @@ local function BuildList(area, open)
         UI.Tooltip(on, r.description)
     end
 
+    local arrangeRow = stack.Row(26, nil, 16)
+    local arrange = UI.Button(arrangeRow, L.ARRANGE, 140)
+    arrange:SetPoint("LEFT")
+    arrange:SetScript("OnClick", function() ns.StartArranging() end)
+    local arrangeNote = UI.Label(arrangeRow, L.ARRANGE_NOTE, "GameFontHighlightSmall")
+    arrangeNote:SetPoint("LEFT", arrange, "RIGHT", 10, 0)
+    -- Greyed out while there's nothing to arrange, or in combat; hovering says why.
+    UI.Tooltip(arrange, function() return ns.CannotArrange() end)
+    local function ShowArrange() arrange:SetEnabled(ns.CannotArrange() == nil) end
+    UI.OnChange(arrange, ShowArrange)
+    arrange:RegisterEvent("PLAYER_REGEN_ENABLED")
+    arrange:RegisterEvent("PLAYER_REGEN_DISABLED")
+    arrange:SetScript("OnEvent", function(_, event)
+        -- Combat counts from the next frame, so it isn't asked about here.
+        if event == "PLAYER_REGEN_DISABLED" then arrange:SetEnabled(false) else ShowArrange() end
+    end)
+
     local slashRow = stack.Row(42, nil, 18)
     local slash = UI.Label(slashRow, L.SLASH_HINT, "GameFontDisableSmall")
     slash:SetPoint("TOPLEFT")

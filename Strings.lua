@@ -69,6 +69,20 @@ L.PROFILES = "Profiles"
 L.REMINDERS = "Reminders"
 L.COLUMN_SOUND = "Sound"
 L.COLUMN_WHERE = "Where it shows"
+L.ARRANGE = "Arrange alerts"
+L.ARRANGE_NOTE = "Hides this window so you can drag every alert into place at once."
+L.ARRANGE_NONE = "Nothing to arrange: turn on an alert that shows at its own spot, not only on a nameplate."
+L.ARRANGE_IN_COMBAT = "Not in combat."
+L.ARRANGE_HELP = "Drag each alert to where you want it, then click Done. You can drag this box too."
+-- %s: names of the abilities each is about
+L.ARRANGE_FALLBACK = "|cffffab33Goes on the nameplate first:|r %s. The spot you set here is only used when there's no nameplate."
+L.ARRANGE_BOTH = "|cffffab33Also on the nameplate:|r %s. This moves only the icon at its fixed location."
+L.ARRANGE_PLATES = "|cffffab33Only on the nameplate, so not shown here:|r %s. Move it with the offsets on its Where card."
+L.ARRANGE_DONE = "Done"
+L.ARRANGE_STOPPED = "Stopped arranging because combat started. What you had moved is saved."
+L.ARRANGE_SHOUT = "Shout"                      -- under the reminders' icons: short, as they sit side by side
+L.ARRANGE_WEAPON = "Weapon"
+L.ARRANGE_GROUP = "Alert icons"
 L.PLAY = "Play"
 L.NO_SOUND_HINT = "Choose a sound first."       -- on a greyed-out Play or Test button
 L.NO_SOUND_FILE_HINT = "Enter a sound file path or FileDataID first."
@@ -383,6 +397,14 @@ L.IMPORT_DAMAGED = "That profile string is damaged or incomplete. Copy it again 
 --------------------------------------------------------------------------------
 
 L.MOVE_TEXT_HINT = "%s text: drag to move, right-click to lock" -- %s: ability name
+-- A second line under an icon being moved that also uses the nameplate: short
+-- while arranging, when icons sit side by side.
+L.MOVE_FALLBACK_NOTE = "Goes on the nameplate first. This spot is for when there isn't one."
+L.MOVE_FALLBACK_NOTE_SHORT = "if no plate"
+L.MOVE_BOTH_NOTE = "Also shows on the nameplate. This moves only the icon here."
+L.MOVE_BOTH_NOTE_SHORT = "+ nameplate"
+L.MOVE_PLATE_NOTE = "Set to show only on the nameplate, so this spot isn't used."
+L.MOVE_GROUP_NOTE = "Icons that use a nameplate can show there instead of, or as well as, in this group."
 L.MOVE_GROUP_HINT = "Icons: drag to move, right-click to lock"
 L.MOVE_ICON_HINT = "%s icon: drag to move, right-click to lock" -- %s: ability name
 

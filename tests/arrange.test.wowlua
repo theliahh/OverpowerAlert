@@ -1,0 +1,198 @@
+-- Arrange alerts: the options window hides and everything that's on can be
+-- dragged at once, until Done.
+import test, afterEach, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "warrior" })
+
+local _, ns = ...
+local L = ns.L
+
+local function Panel() return _G["OverpowerAlertOptionsPanel"] end
+local function Bar() return _G["OverpowerAlertArrangeFrame"] end
+local function Frame(name) return _G["OverpowerAlert" .. name .. "Frame"] end
+
+@afterEach
+local function reset()
+    ns.StopArranging()
+    SettingsPanel:Hide()
+    mock.player:leaveCombat()
+    ns.SetIconLayout("separate")
+    ns.SetExtrasLayout("separate")
+    ns.ResetProfile()
+end
+
+local function Button()
+    local found
+    local function Each(root)
+        for _, child in ipairs({ root:GetChildren() }) do
+            if child:GetObjectType() == "Button" and child:IsVisible() and child:GetText() == L.ARRANGE then found = child end
+            Each(child)
+        end
+    end
+    Each(Panel())
+    return found
+end
+
+local function Start()
+    ns.OpenOptions()
+    mock.click(Button())
+end
+
+@test("the window hides, and only what's on and has a spot of its own shows")
+local function shows()
+    ns.Config("overpower").showText = true
+    ns.SetIconPlace("revenge", "plate")
+    ns.BattleShoutConfig().enabled = true
+    Start()
+    expect(SettingsPanel:IsShown()).toBe(false)
+    expect(Bar()).toBeVisible()
+    expect(ns.IsUnlocked("overpower", "icon")).toBe(true) -- its fallback spot
+    expect(ns.IsUnlocked("overpower", "text")).toBe(true)
+    expect(ns.IsUnlocked("revenge", "icon")).toBe(false) -- only on the nameplate
+    expect(ns.IsUnlocked("revenge", "text")).toBe(false) -- its text is off
+    expect(ns.IsUnlocked("victoryrush", "icon")).toBe(true)
+    expect(ns.IsUnlocked("execute", "icon")).toBe(false) -- it's off
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(true)
+    expect(ns.IsExtrasUnlocked("weaponEnhancement")).toBe(false)
+end
+
+local function Says(text) return Bar().text:GetText():find(text, 1, true) ~= nil end
+
+-- The text under an icon being moved.
+local function Hint(name)
+    for _, region in ipairs({ Frame(name .. "Icon"):GetRegions() }) do
+        if region:GetObjectType() == "FontString" and region:IsVisible() then return region:GetText() end
+    end
+end
+
+@test("icons that use the nameplate are marked, and the box says what moving them does")
+local function plateNotes()
+    ns.Config("execute").enabled = true
+    ns.SetIconPlace("overpower", "fallback")
+    ns.SetIconPlace("revenge", "both")
+    ns.SetIconPlace("victoryrush", "plate")
+    ns.SetIconPlace("execute", "spot")
+    Start()
+    expect(Says(L.ARRANGE_FALLBACK:format(L.OVERPOWER))).toBe(true)
+    expect(Says(L.ARRANGE_BOTH:format(L.REVENGE))).toBe(true)
+    expect(Says(L.ARRANGE_PLATES:format(L.VICTORY_RUSH))).toBe(true)
+    expect(Hint("Overpower"):find(L.MOVE_FALLBACK_NOTE_SHORT, 1, true) ~= nil).toBe(true)
+    expect(Hint("Revenge"):find(L.MOVE_BOTH_NOTE_SHORT, 1, true) ~= nil).toBe(true)
+    expect(Hint("Execute")).toBe(L.EXECUTE)
+end
+
+@test("with no icon on a nameplate, the box only has the instructions")
+local function noNotes()
+    for _, ability in ipairs(ns.ABILITIES) do ns.SetIconPlace(ability.key, "spot") end
+    Start()
+    expect(Bar().text:GetText()).toBe(L.ARRANGE_HELP)
+end
+
+@test("unlocking one icon on its own says it too")
+local function singleNote()
+    ns.SetIconPlace("overpower", "fallback")
+    ns.SetUnlocked("overpower", "icon", true)
+    expect(Hint("Overpower"):find(L.MOVE_FALLBACK_NOTE, 1, true) ~= nil).toBe(true)
+    ns.SetUnlocked("overpower", "icon", false)
+    ns.SetIconPlace("overpower", "spot")
+    ns.SetUnlocked("overpower", "icon", true)
+    expect(Hint("Overpower")).toBe(L.MOVE_ICON_HINT:format(L.OVERPOWER))
+    ns.SetUnlocked("overpower", "icon", false)
+end
+
+@test("a nameplate-only icon isn't shown in the group being moved")
+local function groupedPlateOnly()
+    ns.SetIconLayout("group")
+    ns.SetIconPlace("revenge", "plate")
+    Start()
+    expect(Frame("OverpowerIcon"):IsShown()).toBe(true)
+    expect(Frame("RevengeIcon"):IsShown()).toBe(false)
+end
+
+@test("dragging saves the position; Done locks everything and opens the list again")
+local function dragAndDone()
+    Start()
+    local icon = Frame("Victory RushIcon")
+    mock.drag(icon, 120, 60)
+    local pos = ns.Config("victoryrush").iconPos
+    expect(pos ~= nil).toBe(true)
+    mock.click(Bar().done)
+    expect(Bar():IsShown()).toBe(false)
+    expect(icon:IsShown()).toBe(false)
+    expect(ns.IsUnlocked("overpower", "icon")).toBe(false)
+    expect(Button() ~= nil).toBe(true)
+    expect(ns.Config("victoryrush").iconPos == pos).toBe(true)
+end
+
+@test("right-click doesn't lock one while arranging, and does otherwise")
+local function rightClick()
+    local icon = Frame("Victory RushIcon")
+    Start()
+    mock.click(icon, "RightButton")
+    expect(ns.IsUnlocked("victoryrush", "icon")).toBe(true)
+    ns.StopArranging()
+    ns.SetUnlocked("victoryrush", "icon", true)
+    mock.click(icon, "RightButton")
+    expect(ns.IsUnlocked("victoryrush", "icon")).toBe(false)
+end
+
+@test("Escape locks everything without opening the window")
+local function escape()
+    Start()
+    CloseSpecialWindows() -- what the game runs on Escape
+    expect(Bar():IsShown()).toBe(false)
+    expect(ns.IsUnlocked("overpower", "icon")).toBe(false)
+    expect(SettingsPanel:IsShown()).toBe(false)
+end
+
+@test("combat stops it and locks everything")
+local function combat()
+    ns.WeaponEnhancementConfig().enabled = true
+    ns.BattleShoutConfig().enabled = true
+    ns.ApplyExtras()
+    Start()
+    mock.player:enterCombat()
+    expect(Bar():IsShown()).toBe(false)
+    expect(ns.IsUnlocked("victoryrush", "icon")).toBe(false)
+    expect(ns.IsExtrasUnlocked("battleShout")).toBe(false)
+    expect(ns.IsExtrasUnlocked("weaponEnhancement")).toBe(false)
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("the button is greyed out in combat and with nothing to arrange")
+local function greyed()
+    ns.OpenOptions()
+    expect(Button():IsEnabled()).toBe(true)
+    mock.player:enterCombat()
+    expect(Button():IsEnabled()).toBe(false)
+    mock.player:leaveCombat()
+    expect(Button():IsEnabled()).toBe(true)
+    for _, ability in ipairs(ns.ABILITIES) do ns.Config(ability.key).enabled = false end
+    ns.RefreshOptions()
+    expect(Button():IsEnabled()).toBe(false)
+    expect(ns.CannotArrange()).toBe(L.ARRANGE_NONE)
+end
+
+@test("grouped icons and reminders move as groups")
+local function grouped()
+    ns.SetIconLayout("group")
+    ns.SetExtrasLayout("group")
+    ns.BattleShoutConfig().enabled = true
+    Start()
+    expect(ns.IsUnlocked("general", "icon")).toBe(true)
+    expect(ns.IsExtrasUnlocked("group")).toBe(true)
+    ns.StopArranging()
+    expect(ns.IsUnlocked("general", "icon")).toBe(false)
+    expect(ns.IsExtrasUnlocked("group")).toBe(false)
+end
+
+@test("switching profile stops it")
+local function profile()
+    ns.NewProfile("Other")
+    Start()
+    ns.SetProfile("Default")
+    expect(Bar():IsShown()).toBe(false)
+    expect(ns.arranging).toBe(false)
+    ns.DeleteProfile("Other")
+end

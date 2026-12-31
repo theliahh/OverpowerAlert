@@ -133,6 +133,134 @@ function ns.CreateOptions()
     end
 end
 
+--------------------------------------------------------------------------------
+-- Arranging: the window hides, and every alert that's on shows at once to be
+-- dragged into place. Done (or Escape) locks them; so does combat. ns.arranging
+-- is set meanwhile: the alerts show short names, and right-click doesn't lock.
+--------------------------------------------------------------------------------
+
+local arrangeBar
+
+-- What there is to drag: { key, kind } for each ability's text and icon, and
+-- the reminders' keys. Also the names of the abilities whose icon uses the
+-- nameplate, by how: onPlate.fallback, .both, and .plate (only there, so left out).
+local function Arrangeable()
+    local alerts, reminders, onPlate = {}, {}, { fallback = {}, both = {}, plate = {} }
+    for _, ability in ipairs(ns.ABILITIES) do
+        local cfg = ns.Config(ability.key)
+        if cfg.enabled then
+            local place = ns.GetIconPlace(ability.key)
+            if onPlate[place] then table.insert(onPlate[place], ability.name) end
+            if place ~= "plate" and place ~= "none" then
+                alerts[#alerts + 1] = { ability.key, "icon" }
+            end
+            if cfg.showText then alerts[#alerts + 1] = { ability.key, "text" } end
+        end
+    end
+    if ns.BattleShoutConfig().enabled then reminders[#reminders + 1] = "battleShout" end
+    if ns.WeaponEnhancementConfig().enabled then reminders[#reminders + 1] = "weaponEnhancement" end
+    return alerts, reminders, onPlate
+end
+
+-- Why there's nothing to arrange now, or nil.
+function ns.CannotArrange()
+    if InCombatLockdown() then return L.ARRANGE_IN_COMBAT end
+    local alerts, reminders = Arrangeable()
+    if #alerts + #reminders == 0 then return L.ARRANGE_NONE end
+end
+
+local function BuildArrangeBar()
+    -- Named, so Escape closes it.
+    local bar = CreateFrame("Frame", "OverpowerAlertArrangeFrame", UIParent)
+    bar:SetWidth(380)
+    bar:SetPoint("CENTER", -420, 40) -- beside the alerts' default spots, not over them
+    bar:SetFrameStrata("FULLSCREEN_DIALOG")
+    bar:SetToplevel(true)
+    bar:SetClampedToScreen(true)
+    bar:SetMovable(true)
+    if bar.SetDontSavePosition then bar:SetDontSavePosition(true) end
+    bar:EnableMouse(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", bar.StartMoving)
+    bar:SetScript("OnDragStop", bar.StopMovingOrSizing)
+    bar:Hide()
+    tinsert(UISpecialFrames, "OverpowerAlertArrangeFrame")
+
+    local border = bar:CreateTexture(nil, "BACKGROUND", nil, -1)
+    border:SetPoint("TOPLEFT", -2, 2)
+    border:SetPoint("BOTTOMRIGHT", 2, -2)
+    border:SetColorTexture(0.6, 0.5, 0.2, 1)
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.06, 0.06, 0.06, 0.97)
+
+    local title = UI.Label(bar, L.ARRANGE, "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 14, -12)
+    bar.text = UI.Label(bar, "", "GameFontHighlight")
+    bar.text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    bar.text:SetWidth(352)
+    bar.text:SetJustifyH("LEFT")
+    bar.done = UI.Button(bar, L.ARRANGE_DONE, 100)
+    bar.done:SetPoint("BOTTOMRIGHT", -14, 12)
+    bar.done:SetScript("OnClick", function()
+        bar:Hide()
+        ns.OpenOptions()
+    end)
+
+    -- However it closes, everything locks.
+    bar:SetScript("OnHide", function()
+        bar:StopMovingOrSizing()
+        ns.arranging = false
+        ns.SetUnlocked(nil, nil, false)
+        ns.LockAllExtras()
+    end)
+    bar:SetScript("OnEvent", function()
+        if not bar:IsShown() then return end
+        bar:Hide()
+        ns.Print(L.ARRANGE_STOPPED)
+    end)
+    bar:RegisterEvent("PLAYER_REGEN_DISABLED")
+
+    function bar:Fit(onPlate)
+        local parts = { L.ARRANGE_HELP }
+        for _, note in ipairs({ { "fallback", L.ARRANGE_FALLBACK }, { "both", L.ARRANGE_BOTH }, { "plate", L.ARRANGE_PLATES } }) do
+            local names = onPlate[note[1]]
+            if #names > 0 then parts[#parts + 1] = note[2]:format(table.concat(names, ", ")) end
+        end
+        self.text:SetText(table.concat(parts, "\n\n"))
+        self:SetHeight(12 + title:GetStringHeight() + 8 + self.text:GetStringHeight() + 12 + 24 + 12)
+    end
+    return bar
+end
+
+function ns.StopArranging()
+    if arrangeBar then arrangeBar:Hide() end
+end
+
+function ns.StartArranging()
+    if ns.arranging or ns.CannotArrange() then return end
+    local window = SettingsPanel or InterfaceOptionsFrame
+    if window and window:IsShown() then
+        -- Game settings waiting to be applied: the game asks about those first.
+        if window.HasUnappliedSettings and window:HasUnappliedSettings() then
+            window:Close(true)
+            return
+        end
+        HideUIPanel(window)
+    end
+    ns.EndPreviews()
+    ns.SetUnlocked(nil, nil, false)
+    ns.LockAllExtras()
+
+    local alerts, reminders, onPlate = Arrangeable()
+    arrangeBar = arrangeBar or BuildArrangeBar()
+    ns.arranging = true
+    for _, alert in ipairs(alerts) do ns.SetUnlocked(alert[1], alert[2], true) end
+    for _, key in ipairs(reminders) do ns.SetExtrasUnlocked(key, true) end
+    arrangeBar:Fit(onPlate)
+    arrangeBar:Show()
+end
+
 -- Opens the options window: on the list of alerts, or on `alertKey`'s page
 -- (an ability's key, "battleShout" or "weaponEnhancement").
 function ns.OpenOptions(alertKey)

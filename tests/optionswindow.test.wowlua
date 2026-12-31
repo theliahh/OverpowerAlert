@@ -172,10 +172,11 @@ end
 
 @test("a summary wider than its card is cut off before the next card")
 local function summaryCut()
+    ns.Config("overpower").sound = "sm:A sound pack's very long name"
     ns.OpenOptions("overpower")
-    local when, sound = Find(L.CARD_WHEN), Find(L.CARD_SOUND)
-    expect(when.summary:GetStringWidth() > when.summary:GetWidth()).toBe(true)
-    expect(when.summary:GetRight() <= sound:GetLeft()).toBe(true)
+    local sound, icon = Find(L.CARD_SOUND), Find(L.CARD_ICON)
+    expect(sound.summary:GetStringWidth() > sound.summary:GetWidth()).toBe(true)
+    expect(sound.summary:GetRight() <= icon:GetLeft()).toBe(true)
 end
 
 @test("hovering a control with a tooltip shows its text")
@@ -189,4 +190,122 @@ local function tooltip()
         if line and line:GetText() == L.SHOW_ON_COOLDOWN_HINT then found = true end
     end
     expect(found).toBe(true)
+end
+
+local function TooltipHas(text)
+    if not GameTooltip:IsShown() then return false end
+    for i = 1, GameTooltip:NumLines() do
+        if _G["GameTooltipTextLeft" .. i]:GetText() == text then return true end
+    end
+    return false
+end
+
+@test("every When and Where summary fits its card, icons grouped or not")
+local function summariesFit()
+    local function Check(card)
+        local summary = Find(card).summary
+        if summary:GetStringWidth() > summary:GetWidth() then error(summary:GetText() .. " is cut off") end
+    end
+    local cfg = ns.Config("overpower")
+    for _, layout in ipairs({ "separate", "group" }) do
+        ns.SetIconLayout(layout)
+        for _, place in ipairs(ns.ICON_PLACES) do
+            ns.SetIconPlace("overpower", place)
+            ns.OpenOptions("overpower")
+            Check(L.CARD_WHERE)
+        end
+    end
+    ns.SetIconLayout("separate")
+    for n = 0, 7 do
+        cfg.stances.battle, cfg.stances.defensive, cfg.stances.berserker = n % 2 == 1, n % 4 > 1, n > 3
+        ns.OpenOptions("overpower")
+        Check(L.CARD_WHEN)
+    end
+end
+
+@test("the When card counts the stances, and names one on its own")
+local function stanceSummary()
+    local stances = ns.Config("overpower").stances
+    local function Summary(battle, defensive, berserker)
+        stances.battle, stances.defensive, stances.berserker = battle, defensive, berserker
+        ns.OpenOptions("overpower")
+        return Find(L.CARD_WHEN).summary:GetText()
+    end
+    expect(Summary(false, false, false)).toBe(L.NO_STANCE)
+    expect(Summary(false, false, true)).toBe("Berserker")
+    expect(Summary(true, false, true)).toBe(L.STANCE_COUNT:format(2))
+    expect(Summary(true, true, true)).toBe(L.ALL_STANCES)
+end
+
+@test("hovering a card shows its full value")
+local function cardTooltip()
+    local cfg = ns.Config("overpower")
+    cfg.stances.battle, cfg.stances.defensive, cfg.stances.berserker = true, false, true
+    cfg.sound = "sm:A sound pack's very long name"
+    ns.SetIconPlace("overpower", "fallback")
+    ns.OpenOptions("overpower")
+    mock.hover(Find(L.CARD_WHEN))
+    expect(TooltipHas(L.CARD_WHEN)).toBe(true)
+    expect(TooltipHas(L.BATTLE_STANCE .. ", " .. L.BERSERKER_STANCE)).toBe(true)
+    mock.hover(Find(L.CARD_WHERE))
+    expect(TooltipHas(L.PLACE_FALLBACK)).toBe(true)
+    mock.hover(Find(L.CARD_SOUND))
+    expect(TooltipHas("A sound pack's very long name")).toBe(true)
+end
+
+@test("Test on the Sound card is greyed out until there's a sound to play, and says why")
+local function testButton()
+    ns.Config("revenge").sound = "NONE"
+    ns.OpenOptions("revenge")
+    mock.click(Find(L.CARD_SOUND))
+    local button = Find(L.TEST)
+    expect(button:IsEnabled()).toBe(false)
+    mock.hover(button)
+    expect(TooltipHas(L.NO_SOUND_HINT)).toBe(true)
+
+    ns.Config("revenge").sound, ns.Config("revenge").customSound = "CUSTOM", ""
+    ns.RefreshOptions()
+    expect(button:IsEnabled()).toBe(false)
+    mock.hover(Find(L.CARD_SOUND))
+    mock.hover(button)
+    expect(TooltipHas(L.NO_SOUND_FILE_HINT)).toBe(true)
+
+    -- Typing a file turns it on straight away.
+    local box
+    Each(Current(), function(region)
+        if region.GetObjectType and region:GetObjectType() == "EditBox" and region:IsVisible() then box = region end
+    end)
+    mock.typeText(box, "12345")
+    expect(ns.Config("revenge").customSound).toBe("12345")
+    expect(button:IsEnabled()).toBe(true)
+    mock.hover(Find(L.CARD_SOUND))
+    mock.hover(button)
+    expect(GameTooltip:IsShown()).toBe(false)
+end
+
+@test("every Where it shows choice fits its dropdown, on the list and on the Where card")
+local function placesFit()
+    local function Check()
+        local n = 0
+        Each(Current(), function(region)
+            if region.OverrideText and region.Text and region:IsVisible() then
+                local text = region.Text:GetText()
+                n = n + 1
+                if region.Text:GetUnboundedStringWidth() > region.Text:GetWidth() + 0.5 then error(text .. " is cut off") end
+            end
+        end)
+        expect(n > 0).toBe(true)
+    end
+    for _, layout in ipairs({ "separate", "group" }) do
+        ns.SetIconLayout(layout)
+        for _, place in ipairs(ns.ICON_PLACES) do
+            ns.SetIconPlace("overpower", place)
+            ns.OpenOptions()
+            Check()
+            ns.OpenOptions("overpower")
+            mock.click(Find(L.CARD_WHERE))
+            Check()
+        end
+    end
+    ns.SetIconLayout("separate")
 end

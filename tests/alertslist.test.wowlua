@@ -123,7 +123,7 @@ local function rows()
     for i = 2, #tops do expect(tops[i] < tops[i - 1]).toBe(true) end
 end
 
-@test("with Overpower on the nameplate, My spot on its row moves the icon to its spot")
+@test("with Overpower on the nameplate, Fixed Location on its row moves the icon to its spot")
 local function mySpot()
     local target = mock.unitOf("target")
     target:showNameplate()
@@ -158,7 +158,7 @@ local function onOff()
     expect(ns.WeaponEnhancementConfig().enabled).toBe(true)
 end
 
-@test("picking a sound on a row saves and plays it; the play button plays the saved sound")
+@test("picking a sound on a row saves and plays it; the play button plays the saved sound, if any")
 local function sound()
     local played = {}
     mock.stub(ns, "PlayAlertSound", function(key, sound)
@@ -169,6 +169,10 @@ local function sound()
     Choose(dd, L.SOUND_NONE)
     expect(ns.Config("revenge").sound).toBe("NONE")
     expect(played[#played]).toBe("revenge:NONE")
+    expect(play:IsEnabled()).toBe(false)
+    ns.Config("revenge").sound = "cdm:" .. ns.CDM_SOUNDS[1][2][1][1]
+    ns.RefreshOptions()
+    expect(play:IsEnabled()).toBe(true)
     mock.click(play)
     expect(played[#played]).toBe("revenge:nil")
 end
@@ -184,7 +188,7 @@ local function custom()
     expect(Find(L.CUSTOM_SOUND_LABEL)).toBeVisible()
 end
 
-@test("with icons grouped, My spot reads In the icon group, in the menu too")
+@test("with icons grouped, Fixed Location reads In the icon group, in the menu too")
 local function grouped()
     ns.SetIconLayout("group")
     ns.Config("revenge").iconOnNameplate = false
@@ -230,7 +234,7 @@ local function noIconLine()
     expect(TargetLine()).toBeVisible()
 end
 
-@test("with only my target already on, My spot shows no line")
+@test("with only my target already on, Fixed Location shows no line")
 local function noLine()
     local cfg = ns.Config("overpower")
     cfg.iconOnNameplate, cfg.targetOnly = true, true
@@ -276,4 +280,36 @@ local function agrees()
     mock.click(Find(L.ALL_ALERTS))
     local _, _, _, place = AbilityRow(L.REVENGE)
     expect(place:GetText()).toBe(L.PLACE_BOTH_SHORT)
+end
+
+@test("a turned-off alert's row is dimmed but still works")
+local function dimmed()
+    ns.OpenOptions()
+    local on, sound, play, place, settings = AbilityRow(L.REVENGE)
+    ns.Config("revenge").enabled = true
+    ns.RefreshOptions()
+    for _, part in ipairs({ sound, play, place }) do expect(part:GetAlpha()).toBe(1) end
+    mock.click(on)
+    expect(ns.Config("revenge").enabled).toBe(false)
+    for _, part in ipairs({ sound, play, place }) do expect(part:GetAlpha() < 1).toBe(true) end
+    expect(on:GetAlpha()).toBe(1)
+    expect(settings:GetAlpha()).toBe(1)
+    Choose(place, L.PLACE_BOTH)
+    expect(ns.GetIconPlace("revenge")).toBe("both")
+    mock.click(on)
+    expect(place:GetAlpha()).toBe(1)
+end
+
+@test("a turned-off reminder's name is dimmed")
+local function reminderDimmed()
+    ns.BattleShoutConfig().enabled = false
+    ns.OpenOptions()
+    local row = Row(L.BATTLE_SHOUT)
+    local name
+    for _, region in ipairs({ row:GetRegions() }) do
+        if region.GetText and region:GetText() == L.BATTLE_SHOUT then name = region end
+    end
+    expect(name:GetAlpha() < 1).toBe(true)
+    mock.click(Controls(row)[1])
+    expect(name:GetAlpha()).toBe(1)
 end

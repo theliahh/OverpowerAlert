@@ -109,7 +109,7 @@ end
 @test("the list fits with all six rows, the target-only line and the slash help")
 local function list()
     ns.OpenOptions()
-    -- Overpower's row: on the nameplate to My spot shows the line.
+    -- Overpower's row: on the nameplate to Fixed Location shows the line.
     local cfg = ns.Config("overpower")
     cfg.nameplateBoth, cfg.targetOnly, cfg.anyMob = false, false, false
     ns.RefreshOptions()

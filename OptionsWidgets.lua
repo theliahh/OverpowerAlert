@@ -124,8 +124,9 @@ function UI.Button(parent, text, width)
     return b
 end
 
--- Shows `text` (a string, or a function returning one) on hovering `frame`.
--- A checkbox's label counts as part of it.
+-- Shows `text` (a string, or a function returning one, or nil for no tooltip)
+-- on hovering `frame`; `title` likewise goes above it. A checkbox's label
+-- counts as part of it.
 function UI.Tooltip(frame, text, title)
     local function Fit(self)
         if self.label then self:SetHitRectInsets(0, -(self.label:GetStringWidth() + 4), 0, 0) end
@@ -134,7 +135,9 @@ function UI.Tooltip(frame, text, title)
     frame:HookScript("OnShow", Fit)
     if frame.SetMotionScriptsWhileDisabled then frame:SetMotionScriptsWhileDisabled(true) end
     frame:HookScript("OnEnter", function(self)
-        local body = type(text) == "function" and text() or text
+        local body = text
+        if type(text) == "function" then body = text() end
+        if not body then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if title then
             GameTooltip:SetText(title, 1, 1, 1)
@@ -324,7 +327,9 @@ end
 
 local CARD_HEIGHT, CARD_GAP, CARD_MAX_WIDTH = 40, 4, 160
 
--- `cards`: { key, title, summary, build } each. `top`: pixels down `parent`.
+-- `cards`: { key, title, summary, build, full } each. summary() is the value
+-- on the card; hovering it shows full(), for a summary that's shortened.
+-- `top`: pixels down `parent`.
 function UI.CardStrip(parent, cards, top)
     local strip = { cards = cards, buttons = {}, bodies = {} }
 
@@ -368,18 +373,19 @@ function UI.CardStrip(parent, cards, top)
         hl:SetColorTexture(1, 1, 1, 0.08)
 
         b.title = b:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-        b.title:SetPoint("TOPLEFT", 6, -6)
-        b.title:SetPoint("TOPRIGHT", -6, -6)
+        b.title:SetPoint("TOPLEFT", 4, -6)
+        b.title:SetPoint("TOPRIGHT", -2, -6)
         b.title:SetJustifyH("LEFT")
         b.title:SetWordWrap(false)
         b.title:SetText(card.title)
         b.summary = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         b.summary:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -4)
-        b.summary:SetPoint("RIGHT", -6, 0)
+        b.summary:SetPoint("RIGHT", -2, 0)
         b.summary:SetJustifyH("LEFT")
         b.summary:SetWordWrap(false) -- too long: cut off with "..."
         b.key = card.key
         b:SetScript("OnClick", function() strip.Select(card.key) end)
+        if card.summary then UI.Tooltip(b, card.full or card.summary, card.title) end
         strip.buttons[#strip.buttons + 1] = b
 
         local body = CreateFrame("Frame", nil, parent)
@@ -523,6 +529,21 @@ function UI.SoundDropdown(parent, width, abilityKey, onCustom)
     return dd
 end
 
+-- A button playing the ability's sound. Greyed out while there's nothing to
+-- play, and hovering it then says why.
+function UI.PlayButton(parent, text, width, abilityKey)
+    local b = UI.Button(parent, text, width)
+    b:SetScript("OnClick", function() ns.PlayAlertSound(abilityKey) end)
+    local function Missing()
+        local cfg = ns.Config(abilityKey)
+        if cfg.sound == "NONE" then return L.NO_SOUND_HINT end
+        if cfg.sound == "CUSTOM" and strtrim(cfg.customSound or "") == "" then return L.NO_SOUND_FILE_HINT end
+    end
+    UI.Tooltip(b, Missing)
+    UI.OnChange(b, function() b:SetEnabled(Missing() == nil) end)
+    return b
+end
+
 local function Grouped() return ns.General().iconLayout == "group" end
 
 local PLACE_LABELS = {
@@ -536,12 +557,20 @@ local PLACE_SHORT = {
     fallback = { L.PLACE_FALLBACK_SHORT, L.PLACE_FALLBACK_GROUP_SHORT },
     both     = { L.PLACE_BOTH_SHORT, L.PLACE_BOTH_GROUP_SHORT },
 }
+local PLACE_CARD = {
+    spot     = { L.PLACE_SPOT, L.PLACE_SPOT_GROUP_CARD },
+    plate    = { L.PLACE_PLATE_CARD, L.PLACE_PLATE_CARD },
+    fallback = { L.PLACE_FALLBACK_CARD, L.PLACE_FALLBACK_GROUP_CARD },
+    both     = { L.PLACE_BOTH_CARD, L.PLACE_BOTH_GROUP_CARD },
+}
 
--- What a "Where it shows" choice is called; `short` for a closed dropdown.
--- While icons are grouped, "my spot" is the icon group.
+-- What a "Where it shows" choice is called; `short` for a closed dropdown,
+-- "card" for the Where card. While icons are grouped, "Fixed Location" is the
+-- icon group.
 function UI.PlaceLabel(place, short)
     local i = Grouped() and 2 or 1
-    local labels = short and PLACE_SHORT[place] or PLACE_LABELS[place]
+    local forms = short == "card" and PLACE_CARD or short and PLACE_SHORT or PLACE_LABELS
+    local labels = forms[place] or PLACE_LABELS[place]
     return labels and labels[i] or place
 end
 

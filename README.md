@@ -34,36 +34,36 @@ Open the options with `/opa`, or from **Game Menu → Options → AddOns → Ove
 The window always opens on a list of every alert: Overpower, Revenge, Victory Rush and Execute, then Battle Shout and Weapon Enhancement under **Reminders**. Each ability's row has:
 
 - a checkbox to turn the alert on or off;
-- its sound, with **Play** to hear it. Choosing a sound saves and plays it. Choosing **Custom** opens the alert's Sound settings, where you type the file;
+- its sound, with **Play** to hear it (greyed out while there's no sound to play). Choosing a sound saves and plays it. Choosing **Custom** opens the alert's Sound settings, where you type the file;
 - **Where it shows**, for its icon (see below);
 - **Settings**, which opens the alert's own page.
 
-A reminder's row has its on/off checkbox and **Settings**. The commands you can type are listed under the list.
+A reminder's row has its on/off checkbox and **Settings**. The row of an alert that's turned off is dimmed, but you can still change its settings. The commands you can type are listed under the list.
 
 #### Where it shows
 
 One dropdown, on the list and on each ability's page, says where the spell icon goes:
 
-- **My spot:** at the icon's own position, moved with **Unlock Icon**. While icons are grouped (General tab), this reads **In the icon group**.
+- **Fixed Location:** at the icon's own position, moved with **Unlock Icon**. While icons are grouped (General tab), this reads **In the icon group**.
 - **On the nameplate:** on your target's nameplate, so it moves with the target. With no nameplate to use, no icon shows.
-- **On the nameplate, or my spot if there isn't one:** on the nameplate, or at its own position when your target has none (nameplates off, out of range, off-screen, or a friendly target). This is the default for Overpower.
+- **On the nameplate, or Fixed Location if there isn't one:** on the nameplate, or at its own position when your target has none (nameplates off, out of range, off-screen, or a friendly target). This is the default for Overpower.
 - **Both:** on the nameplate and at its own position (or in the icon group) at the same time. With no nameplate, just the usual one shows.
 - **No icon:** no spell icon for that ability.
 
-The closed dropdown shows a short name, such as "Nameplate, else spot". Updating keeps each icon where it was.
+The closed dropdown shows a short name, such as "Nameplate or fixed". Updating keeps each icon where it was.
 
 Overpower's **Only alert when your target dodged** depends on where its icon is (see When below). If a change here also changes it, a line under the dropdown says so.
 
 #### An alert's page
 
-**All alerts** at the top goes back to the list, beside the alert's name, its on/off checkbox and what it does. Below are its settings, split into cards. Click a card to see its settings; the one that was open closes. Each card shows its main value while closed, such as "Warhorn" or "64 px". A page opens on its first card. Every setting is set separately for each ability.
+**All alerts** at the top goes back to the list, beside the alert's name, its on/off checkbox and what it does. Below are its settings, split into cards. Click a card to see its settings; the one that was open closes. Each card shows its main value, such as "Warhorn" or "2 stances"; hover it to see the value in full. A page opens on its first card. Every setting is set separately for each ability.
 
 Inside a card, a feature's own settings show only while it's turned on (the on-screen text, the rage threshold, the action bar glow and the countdown). Turning one off keeps its settings for next time. Hover a setting to see more about it.
 
 - **When:**
   - **Alert in:** the stances to alert in (see above).
   - **Alert even while on cooldown** (off by default, not Execute): alerts as soon as the opening is up, even if the ability is on cooldown. Until it's ready, the icon is greyed out with a cooldown swipe and no glow.
-  - **Only alert when your target dodged** (Overpower only): off by default while the icon is on the nameplate, which shows the mob that dodged. On by default otherwise (My spot or No icon), since nothing then shows which mob it was. You can change it either way. It ignores openings from dodges by mobs other than your target, such as Rend, Cleave or Sweeping Strikes hitting another mob. Overpower only works on the mob that dodged, so the alert follows your target:
+  - **Only alert when your target dodged** (Overpower only): off by default while the icon is on the nameplate, which shows the mob that dodged. On by default otherwise (Fixed Location or No icon), since nothing then shows which mob it was. You can change it either way. It ignores openings from dodges by mobs other than your target, such as Rend, Cleave or Sweeping Strikes hitting another mob. Overpower only works on the mob that dodged, so the alert follows your target:
     - Targeting the mob that dodged while the opening is still up alerts then. Targeting away from it hides the alert, and targeting it again alerts again.
     - The game sometimes reports which mob dodged up to about half a second late. In Battle Stance the alert still comes at once, because the game says whether Overpower is usable on your target. In other stances it waits for that report, up to a second, before alerting. With no report at all, your target is assumed.
   - Execute's page explains how its stances work (see How it works below).

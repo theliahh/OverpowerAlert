@@ -562,9 +562,9 @@ end
 -- "Where it shows" (the options window): one of five choices over the four
 -- saved settings PlaceIcon reads. Reading takes the first that matches:
 --   none      showIcon off
---   spot      iconOnNameplate off (my spot, or the icon group)
+--   spot      iconOnNameplate off (Fixed Location, or the icon group)
 --   both      nameplateBoth on
---   fallback  nameplateFallback on (the nameplate, else my spot)
+--   fallback  nameplateFallback on (the nameplate, else Fixed Location)
 --   plate     the nameplate only
 -- Writing leaves the settings a choice doesn't use as they were, so switching
 -- back restores them.

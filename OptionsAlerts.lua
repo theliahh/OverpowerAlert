@@ -19,6 +19,9 @@ local STRIP_TOP = 74
 -- Columns of the list, from each row's left edge.
 local COL_NAME, COL_SOUND, COL_PLAY, COL_PLACE, COL_SETTINGS = 30, 128, 284, 342, 516
 
+-- How see-through a turned-off alert's row is on the list.
+local OFF_ALPHA = 0.45
+
 local function OnOff(on) return on and L.ON or L.OFF end
 
 -- Shows an alert or its preview over the options window, unless it's
@@ -47,8 +50,9 @@ local function BuildList(area, open)
     local whereHead = UI.Label(head, L.COLUMN_WHERE, "GameFontDisableSmall")
     whereHead:SetPoint("LEFT", COL_PLACE + 2, 0)
 
-    -- On/off, name and Settings: the start and end of every row.
-    local function RowEnds(row, key, name, cfg, after)
+    -- On/off, name and Settings: the start and end of every row. `...` are
+    -- the controls between them.
+    local function RowEnds(row, key, name, cfg, after, ...)
         local on = UI.ConfigCheckbox(row, "", cfg, "enabled", after)
         on:SetPoint("LEFT", -4, 0)
         local label = UI.Label(row, name)
@@ -56,20 +60,23 @@ local function BuildList(area, open)
         local settings = UI.Button(row, L.SETTINGS, 90)
         settings:SetPoint("LEFT", COL_SETTINGS, 0)
         settings:SetScript("OnClick", function() open(key) end)
-        return on, settings
+        -- A turned-off alert's row is dimmed, apart from its two ends. What's
+        -- in it still works, so an alert can be set up before it's turned on.
+        local dimmed = { label, ... }
+        UI.OnChange(row, function()
+            local alpha = cfg().enabled and 1 or OFF_ALPHA
+            for _, part in ipairs(dimmed) do part:SetAlpha(alpha) end
+        end)
+        return on
     end
 
     for _, ability in ipairs(ns.ABILITIES) do
         local key = ability.key
         local row = stack.Row(28, nil, 4)
-        local on = RowEnds(row, key, ability.name, function() return ns.Config(key) end)
-        UI.Tooltip(on, L.ENABLE_ALERT:format(ability.name))
-
         local sound = UI.SoundDropdown(row, 150, key, function() open(key, "sound") end)
         sound:SetPoint("LEFT", COL_SOUND, 0)
-        local play = UI.Button(row, L.PLAY, 52)
+        local play = UI.PlayButton(row, L.PLAY, 52, key)
         play:SetPoint("LEFT", COL_PLAY, 0)
-        play:SetScript("OnClick", function() ns.PlayAlertSound(key) end)
 
         local onTargetOnly
         if key == "overpower" then
@@ -79,6 +86,9 @@ local function BuildList(area, open)
         end
         local place = UI.PlaceDropdown(row, 168, key, true, onTargetOnly)
         place:SetPoint("LEFT", COL_PLACE, 0)
+
+        local on = RowEnds(row, key, ability.name, function() return ns.Config(key) end, nil, sound, play, place)
+        UI.Tooltip(on, L.ENABLE_ALERT:format(ability.name))
     end
 
     local remindersRow = stack.Row(16, nil, 14)
@@ -130,13 +140,26 @@ local function BuildAbilityPage(area, ability, back)
     ---------------------------------------------------------------------------
     -- When: stances, cooldown, Overpower's target
     ---------------------------------------------------------------------------
+    -- The ticked stances' names, each cut to its first word with `short`.
+    local function StanceNames(short)
+        local names = {}
+        for _, stance in ipairs(ns.STANCES) do
+            if cfg().stances[stance.key] then
+                names[#names + 1] = short and stance.name:match("^(%S+)") or stance.name
+            end
+        end
+        return names
+    end
     cards[#cards + 1] = {
         key = "when", title = L.CARD_WHEN,
         summary = function()
-            local names = {}
-            for _, stance in ipairs(ns.STANCES) do
-                if cfg().stances[stance.key] then names[#names + 1] = stance.name:match("^(%S+)") end
-            end
+            local names = StanceNames(true)
+            if #names == 0 then return L.NO_STANCE end
+            if #names == 1 then return names[1] end
+            return #names == #ns.STANCES and L.ALL_STANCES or L.STANCE_COUNT:format(#names)
+        end,
+        full = function()
+            local names = StanceNames()
             return #names > 0 and table.concat(names, ", ") or L.NO_STANCE
         end,
         build = function(body)
@@ -196,9 +219,8 @@ local function BuildAbilityPage(area, ability, back)
             local dd = UI.SoundDropdown(row, 240, key)
             dd:SetPoint("LEFT")
             UI.Tooltip(dd, L.SHARED_MEDIA_HINT)
-            local test = UI.Button(row, L.TEST, 80)
+            local test = UI.PlayButton(row, L.TEST, 80, key)
             test:SetPoint("LEFT", dd, "RIGHT", 10, 0)
-            test:SetScript("OnClick", function() ns.PlayAlertSound(key) end)
 
             local function custom() return cfg().sound == "CUSTOM" end
             local boxLabel = stack.Row(14, custom, 12)
@@ -210,7 +232,9 @@ local function BuildAbilityPage(area, ability, back)
             edit:SetAutoFocus(false)
             edit:SetScript("OnShow", function(self) self:SetText(cfg().customSound or "") end)
             edit:SetScript("OnTextChanged", function(self, userInput)
-                if userInput then cfg().customSound = self:GetText() end
+                if not userInput then return end
+                cfg().customSound = self:GetText()
+                UI.Notify(self) -- Test works once there's something to play
             end)
             edit:SetScript("OnEnterPressed", function(self) self:ClearFocus(); ns.PlayAlertSound(key) end)
             edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -331,7 +355,8 @@ local function BuildAbilityPage(area, ability, back)
     end
     cards[#cards + 1] = {
         key = "where", title = L.CARD_WHERE,
-        summary = function() return UI.PlaceLabel(place(), true) end,
+        summary = function() return UI.PlaceLabel(place(), "card") end,
+        full = function() return UI.PlaceLabel(place()) end,
         build = function(body)
             local stack = UI.Stack(body, 16, 0)
             local row = UI.LabelledRow(stack, L.WHERE_IT_SHOWS, 28, nil, 0)
@@ -340,7 +365,7 @@ local function BuildAbilityPage(area, ability, back)
                 local _, show = UI.TargetOnlyLine(stack, view, 4)
                 onTargetOnly = show
             end
-            UI.PlaceDropdown(row, 360, key, false, onTargetOnly):SetPoint("LEFT")
+            UI.PlaceDropdown(row, 430, key, false, onTargetOnly):SetPoint("LEFT")
 
             if key == "overpower" then
                 -- Which mob the opening belongs to is worked out from dodges.

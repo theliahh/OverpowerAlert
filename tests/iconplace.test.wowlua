@@ -97,7 +97,7 @@ local function kept()
     expect(cfg.nameplateFallback).toBe(false)
 end
 
-@test("an icon that's up on a nameplate moves to its spot as soon as My spot is chosen")
+@test("an icon that's up on a nameplate moves to its spot as soon as Fixed Location is chosen")
 local function movesAtOnce()
     local target = mock.unitOf("target")
     target:showNameplate()
